@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, type User } from "../api";
+import Icon, { Logo } from "./Icons";
 
 interface Props {
   onAuthenticated: (token: string, user: User) => void;
@@ -33,15 +34,55 @@ export default function AuthScreen({ onAuthenticated }: Props) {
   }
 
   return (
-    <div className="center-screen">
-      <div className="auth-card">
+    <div className="auth-page">
+      <section className="auth-hero" aria-hidden>
         <div className="brand big">
-          <span className="logo" aria-hidden>
-            V
-          </span>
+          <Logo size={40} />
           VectorFlow
         </div>
-        <p className="muted tagline">Ask questions about your documents. Answers cite their sources.</p>
+        <div className="hero-copy">
+          <h1>
+            Answers from your documents,
+            <br />
+            <span className="grad">with the sources to prove it.</span>
+          </h1>
+          <p>Upload handbooks, policies and notes. Ask in plain language and get streamed answers that cite the exact passage, or switch to general knowledge for everything else.</p>
+        </div>
+        <div className="hero-card">
+          <div className="hero-q">How long does the on-call rotation last?</div>
+          <div className="hero-a">
+            <span className="hero-badge">
+              <Icon name="doc" size={12} /> From your documents
+            </span>
+            <p>
+              Each rotation lasts seven days, with handovers every Monday at 10:00 <span className="cite static">1</span>
+            </p>
+            <div className="hero-src">
+              <span className="cite static">1</span> Engineering Handbook · 92% match
+            </div>
+          </div>
+        </div>
+        <ul className="hero-points">
+          <li>
+            <Icon name="search" size={16} /> Hybrid keyword + meaning search
+          </li>
+          <li>
+            <Icon name="shield" size={16} /> Role-based access and private chats
+          </li>
+          <li>
+            <Icon name="zap" size={16} /> Streaming answers with citations
+          </li>
+        </ul>
+      </section>
+
+      <section className="auth-side">
+      <div className="auth-card">
+        <div className="brand big only-narrow-auth">
+          <Logo size={36} />
+          VectorFlow
+        </div>
+        <h2 className="auth-title">{mode === "login" ? "Welcome back" : "Create your account"}</h2>
+        <p className="muted tagline">{mode === "login" ? "Sign in to continue to VectorFlow." : "Start asking questions about your documents."}</p>
 
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={mode === "login"} className={mode === "login" ? "active" : ""} onClick={() => setMode("login")}>
@@ -76,7 +117,7 @@ export default function AuthScreen({ onAuthenticated }: Props) {
         </form>
 
         <div className="demo">
-          <span className="muted">Demo accounts:</span>
+          <span className="muted">Try a demo account:</span>
           <button className="link" onClick={() => fillDemo("editor")}>
             editor
           </button>
@@ -85,6 +126,7 @@ export default function AuthScreen({ onAuthenticated }: Props) {
           </button>
         </div>
       </div>
+      </section>
     </div>
   );
 }

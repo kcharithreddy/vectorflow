@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type DocumentContent } from "../api";
+import Icon from "./Icons";
 
 interface Props {
   documentId: string;
@@ -106,7 +107,7 @@ export default function DocumentPreview({ documentId, title, snippet, onClose }:
             )}
           </div>
           <button type="button" className="icon-btn" aria-label="Close preview" onClick={onClose}>
-            ✕
+            <Icon name="close" />
           </button>
         </div>
         <div className="preview-body">

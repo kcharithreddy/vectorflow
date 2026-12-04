@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, toSource, type SharedConversation } from "../api";
 import { AnswerBadge } from "./ChatPanel";
+import { Logo } from "./Icons";
 import Markdown from "./Markdown";
 
 /** Public, read-only page for a shared conversation. */
@@ -22,10 +23,8 @@ export default function SharedView({ token }: { token: string }) {
     <div className="app shared-page">
       <header className="topbar">
         <a className="brand" href="/">
-          <span className="logo" aria-hidden>
-            V
-          </span>
-          VectorFlow
+          <Logo />
+          <span className="brand-name">VectorFlow</span>
         </a>
         <div className="topbar-right">
           <a className="btn primary small" href="/">
@@ -69,7 +68,10 @@ function SharedAnswer({ message }: { message: SharedConversation["messages"][num
   const sources = message.sources.map(toSource);
   return (
     <div className="msg assistant">
-      <div className="bubble wide">
+      <span className="bot-avatar">
+        <Logo size={28} />
+      </span>
+      <div className="msg-body">
         {message.answerType && <AnswerBadge type={message.answerType} model={message.model} />}
         <div className="answer">
           <Markdown text={message.content} sourceCount={sources.length} onCite={() => undefined} />

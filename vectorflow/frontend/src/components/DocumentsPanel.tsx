@@ -1,3 +1,4 @@
+import Icon from "./Icons";
 import { useEffect, useState } from "react";
 import { api, type DocumentItem, type User } from "../api";
 import AddDocumentModal from "./AddDocumentModal";
@@ -85,6 +86,9 @@ export default function DocumentsPanel({ user, canEdit, version, onChanged, onEr
         <ul className="doc-list">
           {docs.map((d) => (
             <li key={d.id} className="doc-item">
+              <span className="doc-icon" aria-hidden>
+                <Icon name="doc" size={16} />
+              </span>
               <div className="doc-main">
                 <button type="button" className="doc-title doc-link" title={`Open ${d.title}`} onClick={() => setOpen(d)}>
                   {d.title}
@@ -97,7 +101,7 @@ export default function DocumentsPanel({ user, canEdit, version, onChanged, onEr
               </div>
               {canDelete(d) && (
                 <button className="icon-btn danger" aria-label={`Delete ${d.title}`} disabled={deleting === d.id} onClick={() => remove(d)}>
-                  {deleting === d.id ? "…" : "✕"}
+                  {deleting === d.id ? "…" : <Icon name="trash" size={15} />}
                 </button>
               )}
             </li>

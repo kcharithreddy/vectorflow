@@ -41,9 +41,17 @@ render as rich Markdown, and cite the exact source passages they came from.
 - **Share a chat** by read-only link (an unguessable 256-bit token showing a snapshot; turn it off at any time)
 - **Admin usage dashboard**: questions per day, answer sources and models, satisfaction rate, most-used documents and recent 👎 notes
 - **169 automated tests** (85 Python, 84 Java) + browser end-to-end tests, CI on every push, Dependabot
+- **Polished, responsive UI**: ChatGPT-style layout, light and dark themes, mobile drawer, keyboard friendly
 - **Versioned database migrations** with Flyway (existing databases upgrade in place)
 
 <table>
+<tr>
+<td width="50%"><img src="docs/images/welcome.png" alt="Home screen with suggestions and the composer"><br><sub><b>Clean chat workspace</b>: sidebar with chats and documents, suggestion cards, and one composer with Ask/Search, answer source, model and category filter.</sub></td>
+<td width="50%"><img src="docs/images/sign-in.jpg" alt="Sign-in page"><br><sub><b>Sign-in page</b> with a product preview; demo accounts are one click away.</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/images/dark-mode.png" alt="Dark mode"><br><sub><b>Dark mode</b> follows the system setting. Every answer shows where it came from, its sources as cards, and copy / regenerate / feedback actions.</sub></td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/images/real-openai-answer.png" alt="Real OpenAI answer with a citation"><br><sub><b>Real gpt-4o-mini answer</b> from an uploaded story, citing its source with 84% confidence.</sub></td>
 <td width="50%"><img src="docs/images/formatted-answer.png" alt="Formatted answer with chat history"><br><sub><b>Chat history + rich answers</b>: Markdown lists, bold and code blocks, each fact cited.</sub></td>

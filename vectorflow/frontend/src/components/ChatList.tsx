@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Conversation } from "../api";
+import Icon from "./Icons";
 import ShareDialog from "./ShareDialog";
 
 interface Props {
@@ -75,9 +76,6 @@ export default function ChatList({ activeId, version, onSelect, onError }: Props
 
   return (
     <div className="chats">
-      <button className="btn new-chat" onClick={() => onSelect(null)}>
-        <span aria-hidden>＋</span> New chat
-      </button>
       {error && <div className="alert error">{error}</div>}
       {loading ? (
         <p className="muted pad">Loading…</p>
@@ -95,18 +93,18 @@ export default function ChatList({ activeId, version, onSelect, onError }: Props
                   </button>
                   {c.shareToken && (
                     <span className="shared-dot" title="Shared by link" aria-label="Shared by link">
-                      🔗
+                      <Icon name="link" size={13} />
                     </span>
                   )}
                   <span className="chat-actions">
                     <button className="icon-btn small" aria-label={`Share ${c.title}`} onClick={() => setSharing(c)}>
-                      ⤴
+                      <Icon name="share" size={15} />
                     </button>
                     <button className="icon-btn small" aria-label={`Rename ${c.title}`} onClick={() => rename(c)}>
-                      ✎
+                      <Icon name="edit" size={15} />
                     </button>
                     <button className="icon-btn small danger" aria-label={`Delete ${c.title}`} onClick={() => remove(c)}>
-                      ✕
+                      <Icon name="trash" size={15} />
                     </button>
                   </span>
                 </li>
