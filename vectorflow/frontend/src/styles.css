@@ -541,3 +541,8 @@ a.btn { text-decoration: none; }
   .segmented button { padding: 4px 9px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Keep visually-hidden labels inside their buttons; the app shell itself never scrolls. */
+.action, .icon-btn, .chat-scroll, .side-scroll { position: relative; }
+.app:not(.shared-page) { overflow: hidden; }
+html:has(.app:not(.shared-page)), html:has(.app:not(.shared-page)) body { overflow: hidden; }
