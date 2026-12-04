@@ -54,7 +54,7 @@ sudo ufw allow 80,443/tcp
 git clone https://github.com/kcharithreddy/vectorflow.git
 ```
 ```bash
-cd vectorflow/vectorflow
+cd vectorflow
 ```
 ```bash
 bash deploy/setup.sh
@@ -115,7 +115,7 @@ bash deploy/backup.sh
 This writes `backups/vectorflow-<date>.tar.gz` with a PostgreSQL dump (users, documents, chats) and a Qdrant snapshot (the search index). Copy it somewhere other than the server. To run it every night at 03:15, add this with `crontab -e`:
 
 ```
-15 3 * * * cd /path/to/vectorflow/vectorflow && bash deploy/backup.sh >> backups/backup.log 2>&1
+15 3 * * * cd /path/to/vectorflow && bash deploy/backup.sh >> backups/backup.log 2>&1
 ```
 
 **Restore** onto a running stack:

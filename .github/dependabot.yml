@@ -2,28 +2,28 @@
 version: 2
 updates:
   - package-ecosystem: maven
-    directory: /vectorflow/gateway
+    directory: /gateway
     schedule: { interval: monthly }
     open-pull-requests-limit: 3
     groups:
       gateway: { patterns: ["*"] }
 
   - package-ecosystem: pip
-    directory: /vectorflow/python-service
+    directory: /python-service
     schedule: { interval: monthly }
     open-pull-requests-limit: 3
     groups:
       python-service: { patterns: ["*"] }
 
   - package-ecosystem: npm
-    directory: /vectorflow/frontend
+    directory: /frontend
     schedule: { interval: monthly }
     open-pull-requests-limit: 3
     groups:
       frontend: { patterns: ["*"] }
 
   - package-ecosystem: docker
-    directory: /vectorflow/python-service
+    directory: /python-service
     schedule: { interval: monthly }
 
   - package-ecosystem: github-actions

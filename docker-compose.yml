@@ -5,6 +5,9 @@
 # Only the web app (3000, nginx with security headers + rate limits) is exposed publicly.
 # The gateway, AI service and databases are bound to 127.0.0.1 (reachable from this machine only).
 
+# A fixed project name keeps the same containers and data volumes whatever the folder is called.
+name: vectorflow
+
 x-postgres-env: &postgres-env
   POSTGRES_DB: ${POSTGRES_DB:-vectorflow_sql_db}
   POSTGRES_USER: ${POSTGRES_USER:-vectorflow}
