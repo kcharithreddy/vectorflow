@@ -325,3 +325,18 @@ button.cite:hover { background: var(--primary); color: #fff; }
 .passage { display: inline; }
 .passage.hit { background: var(--primary-soft); box-shadow: 0 0 0 4px var(--primary-soft); border-radius: 4px; }
 .doc-title.doc-link { display: block; max-width: 100%; font-size: 0.92rem; }
+
+/* ---------- sharing ---------- */
+.shared-dot { font-size: 0.7rem; padding-right: 4px; opacity: 0.7; }
+.chat-item:hover .shared-dot, .chat-item.active .shared-dot { display: none; }
+.share-link { display: flex; gap: 8px; margin: 14px 0 18px; }
+.share-link input { flex: 1; font-size: 0.85rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.btn.danger-text { color: var(--danger); margin-right: auto; }
+.modal.share .modal-actions { flex-wrap: wrap; }
+.shared-page { min-height: 100vh; }
+.shared-page .brand { color: inherit; text-decoration: none; }
+.shared-main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; display: flex; flex-direction: column; gap: 14px; }
+.shared-head { border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 6px; }
+.shared-head h1 { font-size: 1.5rem; margin: 0 0 4px; }
+.shared-empty { text-align: center; padding: 64px 0; }
+a.btn { text-decoration: none; }

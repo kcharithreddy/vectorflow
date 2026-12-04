@@ -632,7 +632,7 @@ function AnswerView({
   );
 }
 
-function AnswerBadge({ type, model }: { type: "documents" | "general"; model?: string | null }) {
+export function AnswerBadge({ type, model }: { type: "documents" | "general"; model?: string | null }) {
   return (
     <div className="answer-badges">
       <span className={`badge ${type}`} title={type === "documents" ? "Grounded in your documents, with citations" : "Answered from the model's general knowledge, not your documents"}>

@@ -39,6 +39,14 @@ public class Conversation implements Persistable<UUID> {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    /** Random token of the read-only share link; null = not shared. */
+    @Column(name = "share_token", length = 64, unique = true)
+    private String shareToken;
+
+    /** The share link shows the conversation as it was at this moment. */
+    @Column(name = "shared_at")
+    private LocalDateTime sharedAt;
+
     @Transient
     @Builder.Default
     private boolean isNew = true;

@@ -16,4 +16,6 @@ public interface ConversationRepository extends JpaRepository<Conversation, UUID
     List<Conversation> findByUserOrderByUpdatedAtDesc(User user, Pageable pageable);
 
     Optional<Conversation> findByIdAndUser(UUID id, User user);
+
+    Optional<Conversation> findByShareToken(String shareToken);
 }

@@ -59,7 +59,7 @@ export interface DocumentContent {
 }
 
 /** The stream sends sources in the AI service's snake_case; the UI uses camelCase. */
-function toSource(s: Record<string, unknown>): Source {
+export function toSource(s: Record<string, unknown>): Source {
   return {
     documentId: String(s.documentId ?? s.document_id ?? ""),
     title: String(s.title ?? "Untitled"),
@@ -100,7 +100,25 @@ export interface Conversation {
   title: string;
   createdAt: string;
   updatedAt: string;
+  shareToken?: string | null;
+  sharedAt?: string | null;
 }
+
+export interface SharedConversation {
+  title: string;
+  sharedAt: string;
+  messages: {
+    role: "user" | "assistant";
+    content: string;
+    sources: Record<string, unknown>[];
+    answerType: AnswerType | null;
+    model: string | null;
+    createdAt: string;
+  }[];
+}
+
+/** Public URL of a shared conversation. */
+export const shareUrl = (token: string) => `${window.location.origin}/share/${token}`;
 
 export interface ChatMessageItem {
   id: string;
@@ -386,6 +404,42 @@ export const api = {
     return result;
   },
 
+  async shareConversation(id: string) {
+    const d = await gql<{ shareConversation: Conversation }>(
+      `mutation($id:ID!){ shareConversation(id:$id){ id title createdAt updatedAt shareToken sharedAt } }`,
+      { id },
+    );
+    return d.shareConversation;
+  },
+
+  async unshareConversation(id: string) {
+    const d = await gql<{ unshareConversation: Conversation }>(
+      `mutation($id:ID!){ unshareConversation(id:$id){ id title createdAt updatedAt shareToken sharedAt } }`,
+      { id },
+    );
+    return d.unshareConversation;
+  },
+
+  /** A shared conversation; works without signing in. */
+  async shared(token: string): Promise<SharedConversation> {
+    let res: Response;
+    try {
+      res = await fetch(`/api/shared/${encodeURIComponent(token)}`, { headers: { Accept: "application/json" } });
+    } catch {
+      throw new ApiError("Cannot reach VectorFlow. Please try again later.");
+    }
+    if (!res.ok) {
+      let message = `Could not load this conversation (HTTP ${res.status})`;
+      try {
+        message = (await res.json()).error ?? message;
+      } catch {
+        /* not JSON */
+      }
+      throw new ApiError(message);
+    }
+    return res.json();
+  },
+
   /** Full text of a document, for previewing a cited source. */
   async documentContent(id: string) {
     const d = await gql<{ documentContent: DocumentContent | null }>(
@@ -421,7 +475,7 @@ export const api = {
 
   async conversations(limit = 50) {
     const d = await gql<{ conversations: Conversation[] }>(
-      `query($l:Int){ conversations(limit:$l){ id title createdAt updatedAt } }`,
+      `query($l:Int){ conversations(limit:$l){ id title createdAt updatedAt shareToken sharedAt } }`,
       { l: limit },
     );
     return d.conversations;

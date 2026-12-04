@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Conversation } from "../api";
+import ShareDialog from "./ShareDialog";
 
 interface Props {
   activeId: string | null;
@@ -23,6 +24,7 @@ export default function ChatList({ activeId, version, onSelect, onError }: Props
   const [items, setItems] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState<Conversation | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,7 +93,15 @@ export default function ChatList({ activeId, version, onSelect, onError }: Props
                   <button className="chat-title" title={c.title} onClick={() => onSelect(c.id)}>
                     {c.title}
                   </button>
+                  {c.shareToken && (
+                    <span className="shared-dot" title="Shared by link" aria-label="Shared by link">
+                      🔗
+                    </span>
+                  )}
                   <span className="chat-actions">
+                    <button className="icon-btn small" aria-label={`Share ${c.title}`} onClick={() => setSharing(c)}>
+                      ⤴
+                    </button>
                     <button className="icon-btn small" aria-label={`Rename ${c.title}`} onClick={() => rename(c)}>
                       ✎
                     </button>
@@ -104,6 +114,17 @@ export default function ChatList({ activeId, version, onSelect, onError }: Props
             </ul>
           </div>
         ))
+      )}
+      {sharing && (
+        <ShareDialog
+          conversation={sharing}
+          onChange={(c) => {
+            setSharing(c);
+            setItems((list) => list.map((x) => (x.id === c.id ? { ...x, shareToken: c.shareToken, sharedAt: c.sharedAt } : x)));
+          }}
+          onClose={() => setSharing(null)}
+          onError={onError}
+        />
       )}
     </div>
   );

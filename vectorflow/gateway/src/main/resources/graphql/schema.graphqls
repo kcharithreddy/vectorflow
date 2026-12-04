@@ -52,6 +52,12 @@ type Mutation {
     """Delete one of your conversations and its messages"""
     deleteConversation(id: ID!): DeleteResponse!
 
+    """Create or refresh a read-only share link for one of your conversations (a snapshot as of now)"""
+    shareConversation(id: ID!): Conversation!
+
+    """Turn off a conversation's share link"""
+    unshareConversation(id: ID!): Conversation!
+
     """Rate one of your answers: 1 = helpful, -1 = not helpful, 0 = clear. Optional note (max 500 chars)."""
     rateMessage(id: ID!, rating: Int!, note: String): ChatMessage!
 }
@@ -238,6 +244,10 @@ type Conversation {
     title: String!
     createdAt: String!
     updatedAt: String!
+    """Token of the read-only link (/share/<token>); null when not shared"""
+    shareToken: String
+    """When the share link's snapshot was taken"""
+    sharedAt: String
     """Messages in chronological order"""
     messages: [ChatMessage!]!
 }

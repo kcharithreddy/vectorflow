@@ -61,6 +61,12 @@ public class RateLimiter {
                 "Upload limit reached - please try again later");
     }
 
+    /** Anonymous views of shared conversations, per client IP. */
+    public void checkSharedView(String clientIp) {
+        hit("shared:" + safe(clientIp), 120, Duration.ofMinutes(1),
+                "Too many requests - please wait a moment and try again");
+    }
+
     /** Registrations per client IP. */
     public void checkRegistration(String clientIp) {
         hit("register:" + safe(clientIp), registrationsPerHour, Duration.ofHours(1),

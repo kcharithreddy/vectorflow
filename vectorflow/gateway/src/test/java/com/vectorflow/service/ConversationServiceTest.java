@@ -134,6 +134,39 @@ class ConversationServiceTest {
     }
 
     @Test
+    void sharingCreatesAnUnguessableLinkThatShowsASnapshot() {
+        Conversation shared = service.share(alice, conv.getId().toString());
+        String token = shared.getShareToken();
+        assertThat(token).matches("[A-Za-z0-9_-]{43}");
+        assertThat(service.share(alice, conv.getId().toString()).getShareToken()).isEqualTo(token); // same link
+
+        LocalDateTime at = conv.getSharedAt();
+        ChatMessage before = ChatMessage.builder().id(UUID.randomUUID()).conversation(conv).role("user")
+                .content("q").createdAt(at.minusMinutes(1)).build();
+        ChatMessage after = ChatMessage.builder().id(UUID.randomUUID()).conversation(conv).role("user")
+                .content("later").createdAt(at.plusMinutes(1)).build();
+        when(conversations.findByShareToken(token)).thenReturn(Optional.of(conv));
+        when(messages.findByConversationOrderByCreatedAtAsc(conv)).thenReturn(List.of(before, after));
+        assertThat(service.shared(token).messages()).containsExactly(before);
+    }
+
+    @Test
+    void unsharingKillsTheLinkAndBadTokensAreNotFound() {
+        service.share(alice, conv.getId().toString());
+        Conversation off = service.unshare(alice, conv.getId().toString());
+        assertThat(off.getShareToken()).isNull();
+        assertThat(off.getSharedAt()).isNull();
+        assertThatThrownBy(() -> service.shared("short")).hasMessageContaining("invalid");
+        assertThatThrownBy(() -> service.shared("x".repeat(43))).hasMessageContaining("invalid");
+    }
+
+    @Test
+    void onlyTheOwnerCanShare() {
+        User bob = User.builder().id(UUID.randomUUID()).email("bob@x.io").role(Role.VIEWER).build();
+        assertThatThrownBy(() -> service.share(bob, conv.getId().toString())).hasMessageContaining("not found");
+    }
+
+    @Test
     void blankAnswersAreNotSaved() {
         service.saveAnswer(conv.getId(), "   ", null, null);
         verifyNoInteractions(messages);

@@ -26,10 +26,12 @@ public class ConversationResolver {
     private final GraphQlAuthGuard authGuard;
     private final ConversationService conversationService;
 
-    public record ConversationOutput(String id, String title, String createdAt, String updatedAt) {
+    public record ConversationOutput(String id, String title, String createdAt, String updatedAt,
+                                     String shareToken, String sharedAt) {
         static ConversationOutput from(Conversation c) {
             return new ConversationOutput(c.getId().toString(), c.getTitle(),
-                    c.getCreatedAt().toString(), c.getUpdatedAt().toString());
+                    c.getCreatedAt().toString(), c.getUpdatedAt().toString(),
+                    c.getShareToken(), c.getSharedAt() == null ? null : c.getSharedAt().toString());
         }
     }
 
@@ -85,6 +87,18 @@ public class ConversationResolver {
     public ChatMessageOutput rateMessage(@Argument String id, @Argument Integer rating, @Argument String note) {
         User user = authGuard.requireAuth();
         return ChatMessageOutput.from(conversationService.rate(user, id, rating == null ? 0 : rating, note));
+    }
+
+    @MutationMapping
+    public ConversationOutput shareConversation(@Argument String id) {
+        User user = authGuard.requireAuth();
+        return ConversationOutput.from(conversationService.share(user, id));
+    }
+
+    @MutationMapping
+    public ConversationOutput unshareConversation(@Argument String id) {
+        User user = authGuard.requireAuth();
+        return ConversationOutput.from(conversationService.unshare(user, id));
     }
 
     @MutationMapping

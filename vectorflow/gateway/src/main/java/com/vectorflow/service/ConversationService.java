@@ -113,6 +113,51 @@ public class ConversationService {
     }
 
     static final int MAX_FEEDBACK_NOTE = 500;
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+    private static final java.util.regex.Pattern SHARE_TOKEN = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{43}");
+
+    /** A shared conversation as anonymous viewers see it. */
+    public record SharedView(Conversation conversation, List<ChatMessage> messages) {}
+
+    /**
+     * Create (or refresh) the read-only link for one of the user's conversations.
+     * The link shows the conversation up to now; sharing again updates the snapshot
+     * but keeps the same link.
+     */
+    @Transactional
+    public Conversation share(User user, String conversationId) {
+        Conversation conv = requireOwned(user, conversationId);
+        if (conv.getShareToken() == null) {
+            byte[] bytes = new byte[32]; // 256 bits: links can't be guessed
+            RANDOM.nextBytes(bytes);
+            conv.setShareToken(java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
+        }
+        conv.setSharedAt(LocalDateTime.now());
+        return conversations.save(conv);
+    }
+
+    /** Turn the link off; the old link stops working immediately. */
+    @Transactional
+    public Conversation unshare(User user, String conversationId) {
+        Conversation conv = requireOwned(user, conversationId);
+        conv.setShareToken(null);
+        conv.setSharedAt(null);
+        return conversations.save(conv);
+    }
+
+    /** What a share link shows: the messages up to the moment it was (last) shared. */
+    @Transactional(readOnly = true)
+    public SharedView shared(String token) {
+        if (token == null || !SHARE_TOKEN.matcher(token).matches()) {
+            throw GatewayException.notFound("This link is invalid or has been turned off");
+        }
+        Conversation conv = conversations.findByShareToken(token)
+                .orElseThrow(() -> GatewayException.notFound("This link is invalid or has been turned off"));
+        List<ChatMessage> visible = messages.findByConversationOrderByCreatedAtAsc(conv).stream()
+                .filter(m -> !m.getCreatedAt().isAfter(conv.getSharedAt()))
+                .toList();
+        return new SharedView(conv, visible);
+    }
 
     /**
      * Thumbs up (1), thumbs down (-1) or clear (0) one of the user's own assistant answers,
