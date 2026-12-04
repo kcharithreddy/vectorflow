@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api, type AnswerMode, type AskResult, type ChatOptions, type ConversationEvent, type SearchHit } from "../api";
+import DocumentPreview from "./DocumentPreview";
 import Markdown from "./Markdown";
 
 type Mode = "ask" | "search";
@@ -62,6 +63,7 @@ export default function ChatPanel({ canEdit, conversationId, onConversation, onE
   });
   const [model, setModel] = useState<string>(() => load(MODEL_KEY) ?? "");
   const [options, setOptions] = useState<ChatOptions | null>(null);
+  const [preview, setPreview] = useState<OpenDoc | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -292,6 +294,7 @@ export default function ChatPanel({ canEdit, conversationId, onConversation, onE
               canRegenerate={m.id === lastAnswerId && !busy && !!shownConversation.current}
               onRegenerate={regenerate}
               onRate={rate}
+              onOpen={setPreview}
             />
           ))
         )}
@@ -306,6 +309,8 @@ export default function ChatPanel({ canEdit, conversationId, onConversation, onE
         )}
         <div ref={bottomRef} />
       </div>
+
+      {preview && <DocumentPreview {...preview} onClose={() => setPreview(null)} />}
 
       <form className="composer" onSubmit={onSubmit}>
         <div className="composer-tools">
@@ -368,16 +373,34 @@ export default function ChatPanel({ canEdit, conversationId, onConversation, onE
 
 type RateFn = (id: number, messageId: string, rating: 1 | -1 | 0, note?: string) => void;
 
+/** A document to preview: which one, and which passage to highlight. */
+interface OpenDoc {
+  documentId: string;
+  title?: string;
+  snippet?: string;
+}
+
+function DocLink({ doc, onOpen }: { doc: OpenDoc; onOpen: (d: OpenDoc) => void }) {
+  if (!doc.documentId) return <strong>{doc.title}</strong>;
+  return (
+    <button type="button" className="doc-link" onClick={() => onOpen(doc)} title="Open the document at this passage">
+      {doc.title}
+    </button>
+  );
+}
+
 function MessageView({
   message,
   canRegenerate,
   onRegenerate,
   onRate,
+  onOpen,
 }: {
   message: Message;
   canRegenerate: boolean;
   onRegenerate: () => void;
   onRate: RateFn;
+  onOpen: (d: OpenDoc) => void;
 }) {
   switch (message.role) {
     case "user":
@@ -405,6 +428,7 @@ function MessageView({
           canRegenerate={canRegenerate}
           onRegenerate={onRegenerate}
           feedback={message.feedback ?? null}
+          onOpen={onOpen}
           onRate={message.messageId ? (rating, note) => onRate(message.id, message.messageId!, rating, note) : undefined}
         />
       );
@@ -423,7 +447,7 @@ function MessageView({
                   {message.hits.map((h) => (
                     <li key={h.id} className="source">
                       <div className="source-head">
-                        <strong>{h.title}</strong>
+                        <DocLink doc={{ documentId: h.documentId, title: h.title, snippet: h.snippet }} onOpen={onOpen} />
                         <Relevance value={h.score} />
                       </div>
                       <p>{h.snippet}</p>
@@ -448,6 +472,7 @@ function AnswerView({
   onRegenerate,
   feedback,
   onRate,
+  onOpen,
 }: {
   id: number;
   result: AskResult;
@@ -457,6 +482,7 @@ function AnswerView({
   onRegenerate: () => void;
   feedback: number | null;
   onRate?: (rating: 1 | -1 | 0, note?: string) => void;
+  onOpen: (d: OpenDoc) => void;
 }) {
   const [highlight, setHighlight] = useState<number | null>(null);
   const [asking, setAsking] = useState(false);
@@ -511,7 +537,7 @@ function AnswerView({
     <li key={n} id={sourceId(n)} className={`source ${highlight === n ? "flash" : ""}`}>
       <div className="source-head">
         <span className="cite static">{n}</span>
-        <strong>{s.title}</strong>
+        <DocLink doc={{ documentId: s.documentId, title: s.title, snippet: s.snippet }} onOpen={onOpen} />
         <Relevance value={s.relevance} />
       </div>
       <p>{s.snippet}</p>

@@ -42,6 +42,9 @@ public interface VectorSearchService {
     /** Models and answer modes the chat UI may offer (from the AI service). */
     Map<String, Object> chatOptions();
 
+    /** All chunks of a document, in order; empty if the document doesn't exist. */
+    java.util.Optional<DocumentChunks> getDocument(String documentId);
+
     /** @return true if the document existed in the vector store and was deleted, false if it was not found */
     boolean deleteDocument(String documentId);
 
@@ -87,6 +90,20 @@ public interface VectorSearchService {
             String title,
             String snippet,
             Double relevance
+    ) implements Serializable {}
+
+    record DocumentChunks(
+            String document_id,
+            String title,
+            List<ChunkDto> chunks,
+            Integer total_chunks
+    ) implements Serializable {}
+
+    record ChunkDto(
+            String chunk_id,
+            Integer chunk_index,
+            String text,
+            Map<String, Object> metadata
     ) implements Serializable {}
 
     record ExtractResult(

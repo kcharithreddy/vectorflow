@@ -20,6 +20,9 @@ type Query {
 
     """One of your conversations, with its messages"""
     conversation(id: ID!): Conversation
+
+    """Full text of a document (its chunks in order), e.g. to preview a cited source. Null if unknown."""
+    documentContent(id: ID!): DocumentContent
 }
 
 # ============== Mutations ==============
@@ -255,6 +258,18 @@ type ChatMessage {
     feedback: Int
     feedbackNote: String
     createdAt: String!
+}
+
+type DocumentContent {
+    documentId: ID!
+    title: String!
+    metadata: Metadata
+    chunks: [DocumentChunk!]!
+}
+
+type DocumentChunk {
+    index: Int!
+    text: String!
 }
 
 type DocumentPage {

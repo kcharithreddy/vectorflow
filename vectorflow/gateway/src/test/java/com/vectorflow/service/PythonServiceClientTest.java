@@ -141,6 +141,20 @@ class PythonServiceClientTest {
     }
 
     @Test
+    void getDocumentReturnsChunksOrEmptyWhenUnknown() {
+        body = "{\"document_id\":\"d\",\"title\":\"T\",\"total_chunks\":2,\"chunks\":["
+                + "{\"chunk_id\":\"c0\",\"chunk_index\":0,\"text\":\"first\",\"created_at\":\"x\",\"metadata\":{\"category\":\"ops\"}},"
+                + "{\"chunk_id\":\"c1\",\"chunk_index\":1,\"text\":\"second\",\"created_at\":\"x\",\"metadata\":{}}]}";
+        var doc = client("k").getDocument("d").orElseThrow();
+        assertThat(doc.title()).isEqualTo("T");
+        assertThat(doc.chunks()).extracting(VectorSearchService.ChunkDto::text).containsExactly("first", "second");
+        assertThat(doc.chunks().get(0).metadata()).containsEntry("category", "ops");
+        status = 404;
+        body = "{\"detail\":\"Document not found\"}";
+        assertThat(client("k").getDocument("d")).isEmpty();
+    }
+
+    @Test
     void chatOptionsComeFromTheModelsEndpoint() {
         body = "{\"models\":[\"gpt-4o-mini\",\"gpt-4o\"],\"default_model\":\"gpt-4o-mini\"}";
         assertThat(client("k").chatOptions()).containsEntry("default_model", "gpt-4o-mini");

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type DocumentItem, type User } from "../api";
 import AddDocumentModal from "./AddDocumentModal";
+import DocumentPreview from "./DocumentPreview";
 
 interface Props {
   user: User;
@@ -18,6 +19,7 @@ export default function DocumentsPanel({ user, canEdit, version, onChanged, onEr
   const [mineOnly, setMineOnly] = useState(false);
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [open, setOpen] = useState<DocumentItem | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,9 +86,9 @@ export default function DocumentsPanel({ user, canEdit, version, onChanged, onEr
           {docs.map((d) => (
             <li key={d.id} className="doc-item">
               <div className="doc-main">
-                <span className="doc-title" title={d.title}>
+                <button type="button" className="doc-title doc-link" title={`Open ${d.title}`} onClick={() => setOpen(d)}>
                   {d.title}
-                </span>
+                </button>
                 <span className="doc-meta">
                   <span className={`status status-${d.status.toLowerCase()}`}>{d.status.toLowerCase()}</span>
                   {d.chunkCount} chunk{d.chunkCount === 1 ? "" : "s"}
@@ -102,6 +104,8 @@ export default function DocumentsPanel({ user, canEdit, version, onChanged, onEr
           ))}
         </ul>
       )}
+
+      {open && <DocumentPreview documentId={open.id} title={open.title} onClose={() => setOpen(null)} />}
 
       {adding && (
         <AddDocumentModal

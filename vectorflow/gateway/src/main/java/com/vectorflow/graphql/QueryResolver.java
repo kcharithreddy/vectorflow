@@ -17,6 +17,7 @@ import org.springframework.graphql.data.method.annotation.QueryMapping;
 import org.springframework.stereotype.Controller;
 
 import java.util.List;
+import java.util.Map;
 
 @Controller
 @RequiredArgsConstructor
@@ -52,6 +53,24 @@ public class QueryResolver {
                         MetadataOutput.from(r.metadata())))
                 .toList();
         return new SearchResponse(results, result.total_count(), result.query());
+    }
+
+    /** Full text of a document (its chunks in order), for previewing a cited source. */
+    @QueryMapping
+    public DocumentContentOutput documentContent(@Argument String id) {
+        authGuard.requireAuth();
+        String documentId = InputValidator.uuid(id, "id").toString();
+        return vectorSearchService.getDocument(documentId)
+                .map(d -> {
+                    List<DocumentChunkOutput> chunks = d.chunks() == null ? List.of() : d.chunks().stream()
+                            .map(c -> new DocumentChunkOutput(c.chunk_index() == null ? 0 : c.chunk_index(),
+                                    c.text() == null ? "" : c.text()))
+                            .toList();
+                    Map<String, Object> meta = d.chunks() == null || d.chunks().isEmpty() || d.chunks().get(0).metadata() == null
+                            ? Map.of() : d.chunks().get(0).metadata();
+                    return new DocumentContentOutput(documentId, d.title(), MetadataOutput.from(meta), chunks);
+                })
+                .orElse(null);
     }
 
     /** Ask a question and get an AI-generated answer grounded in the documents. */

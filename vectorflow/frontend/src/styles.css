@@ -310,3 +310,18 @@ button.cite:hover { background: var(--primary); color: #fff; }
 .stopped { margin: 6px 0 0; font-style: italic; }
 .center { text-align: center; }
 .composer .hint { margin-top: 6px; font-size: 0.75rem; }
+
+/* ---------- document preview ---------- */
+.doc-link {
+  background: none; border: none; padding: 0; font: inherit; font-weight: 600; color: var(--text);
+  text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: transparent;
+  text-underline-offset: 3px; transition: color 0.15s, text-decoration-color 0.15s;
+}
+.doc-link:hover, .doc-link:focus-visible { color: var(--primary); text-decoration-color: currentColor; }
+.modal.preview { max-width: 760px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.preview-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 20px 24px 12px; border-bottom: 1px solid var(--border); }
+.preview-head h2 { margin: 0 0 4px; }
+.preview-body { overflow-y: auto; padding: 16px 24px 24px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.passage { display: inline; }
+.passage.hit { background: var(--primary-soft); box-shadow: 0 0 0 4px var(--primary-soft); border-radius: 4px; }
+.doc-title.doc-link { display: block; max-width: 100%; font-size: 0.92rem; }

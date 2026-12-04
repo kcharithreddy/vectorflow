@@ -219,6 +219,22 @@ public class PythonServiceClient implements VectorSearchService {
     }
 
     @Override
+    public java.util.Optional<DocumentChunks> getDocument(String documentId) {
+        try {
+            return java.util.Optional.of(call("get document", () -> webClient.get()
+                    .uri("/api/documents/{id}", documentId)
+                    .retrieve()
+                    .bodyToMono(DocumentChunks.class)
+                    .block()));
+        } catch (GatewayException e) {
+            if (e.getErrorType() == ErrorType.NOT_FOUND) {
+                return java.util.Optional.empty();
+            }
+            throw e;
+        }
+    }
+
+    @Override
     @Caching(evict = {
             @CacheEvict(cacheNames = CacheNames.SEARCH, allEntries = true),
             @CacheEvict(cacheNames = CacheNames.ASK, allEntries = true)

@@ -98,6 +98,11 @@ public final class GraphQlTypes {
 
     public record DeleteResponse(boolean success, String message) {}
 
+    public record DocumentChunkOutput(int index, String text) {}
+
+    public record DocumentContentOutput(String documentId, String title, MetadataOutput metadata,
+                                        List<DocumentChunkOutput> chunks) {}
+
     public record AssignRoleResponse(boolean success, String message, UserOutput user) {}
 
     public record DocumentOutput(String id, String title, Integer chunkCount, DocumentStatus status,

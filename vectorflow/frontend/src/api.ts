@@ -51,6 +51,23 @@ export interface AskResult {
   model?: string | null;
 }
 
+export interface DocumentContent {
+  documentId: string;
+  title: string;
+  metadata: Metadata | null;
+  chunks: { index: number; text: string }[];
+}
+
+/** The stream sends sources in the AI service's snake_case; the UI uses camelCase. */
+function toSource(s: Record<string, unknown>): Source {
+  return {
+    documentId: String(s.documentId ?? s.document_id ?? ""),
+    title: String(s.title ?? "Untitled"),
+    snippet: String(s.snippet ?? ""),
+    relevance: Number(s.relevance ?? 0),
+  };
+}
+
 export interface ChatOptions {
   models: string[];
   default_model: string;
@@ -345,7 +362,7 @@ export const api = {
         result = {
           answer: answer.trim(),
           confidence: payload.confidence,
-          sources: payload.sources ?? [],
+          sources: (payload.sources ?? []).map(toSource),
           answerType: payload.answer_type ?? null,
           model: payload.model ?? null,
         };
@@ -367,6 +384,15 @@ export const api = {
     if (buffer.trim()) handle(buffer);
     if (!result) throw new ApiError("The answer stream ended unexpectedly.");
     return result;
+  },
+
+  /** Full text of a document, for previewing a cited source. */
+  async documentContent(id: string) {
+    const d = await gql<{ documentContent: DocumentContent | null }>(
+      `query($id:ID!){ documentContent(id:$id){ documentId title metadata{ category tags } chunks{ index text } } }`,
+      { id },
+    );
+    return d.documentContent;
   },
 
   /** Rate an answer: 1 helpful, -1 not helpful, 0 clear. */
