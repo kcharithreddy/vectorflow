@@ -1,26 +1,26 @@
 # VectorFlow Python Service - runtime dependencies
 
 # Web framework
-fastapi==0.162.7
+fastapi==0.165.0
 # Pulled in by FastAPI; 1.46 changed get_logger() and breaks every request on FastAPI 0.162.
-opentelemetry-api==1.45.2
-uvicorn[standard]==0.53.0
+opentelemetry-api==1.45.3
+uvicorn[standard]==0.55.0
 
 # Vector database client (keep in step with the qdrant image in docker-compose.yml)
-qdrant-client==1.19.1
+qdrant-client==1.20.0
 
 # OpenAI API
-openai==1.109.1
+openai==3.61.0
 
 # Settings / validation
-pydantic==2.13.5
-pydantic-settings==2.15.0
-python-dotenv==1.2.2
+pydantic==2.14.4
+pydantic-settings==2.16.3
+python-dotenv==1.2.4
 
 # Tokenization for chunking
-tiktoken==0.13.0
+tiktoken==0.14.0
 
 # File uploads + text extraction (PDF, DOCX)
-python-multipart==0.0.33
-pypdf==7.0.1
+python-multipart==0.0.34
+pypdf==7.2.0
 python-docx==1.2.0
