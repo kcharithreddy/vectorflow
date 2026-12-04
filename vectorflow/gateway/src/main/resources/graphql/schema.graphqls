@@ -21,6 +21,9 @@ type Query {
     """One of your conversations, with its messages"""
     conversation(id: ID!): Conversation
 
+    """Usage dashboard (requires ADMIN): activity over the last `days` days (1-90), answer quality and feedback"""
+    usageStats(days: Int = 14): UsageStats!
+
     """Full text of a document (its chunks in order), e.g. to preview a cited source. Null if unknown."""
     documentContent(id: ID!): DocumentContent
 }
@@ -268,6 +271,47 @@ type ChatMessage {
     feedback: Int
     feedbackNote: String
     createdAt: String!
+}
+
+type UsageStats {
+    days: Int!
+    users: Int!
+    """Users who asked a question in the last 7 days"""
+    activeUsers7d: Int!
+    documents: Int!
+    conversations: Int!
+    questions: Int!
+    answers: Int!
+    sharedConversations: Int!
+    helpful: Int!
+    notHelpful: Int!
+    """helpful / (helpful + notHelpful), null when there is no feedback yet"""
+    satisfaction: Float
+    questionsPerDay: [DayCount!]!
+    """documents / general / unlabelled"""
+    answerTypes: [LabelCount!]!
+    models: [LabelCount!]!
+    """Documents most often used as sources"""
+    topDocuments: [LabelCount!]!
+    """Latest thumbs-down answers with the question and the user's note (no user identities)"""
+    recentNegativeFeedback: [FeedbackItem!]!
+}
+
+type DayCount {
+    date: String!
+    count: Int!
+}
+
+type LabelCount {
+    label: String!
+    count: Int!
+}
+
+type FeedbackItem {
+    question: String
+    answer: String!
+    note: String
+    at: String
 }
 
 type DocumentContent {

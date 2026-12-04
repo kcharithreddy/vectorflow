@@ -3,6 +3,7 @@ import { ApiError, api, getToken, setToken, type User } from "./api";
 import AuthScreen from "./components/AuthScreen";
 import ChatList from "./components/ChatList";
 import ChatPanel from "./components/ChatPanel";
+import Dashboard from "./components/Dashboard";
 import DocumentsPanel from "./components/DocumentsPanel";
 
 export default function App() {
@@ -13,6 +14,7 @@ export default function App() {
   const [sideTab, setSideTab] = useState<"chats" | "docs">("chats");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [chatsVersion, setChatsVersion] = useState(0);
+  const [view, setView] = useState<"chat" | "usage">("chat");
 
   // Restore the session from a saved token.
   useEffect(() => {
@@ -31,11 +33,13 @@ export default function App() {
     setToken(null);
     setUser(null);
     setConversationId(null);
+    setView("chat");
   }, []);
 
   const selectConversation = useCallback((id: string | null) => {
     setConversationId(id);
     setSidebarOpen(false);
+    setView("chat");
   }, []);
 
   // A message we sent started (or continued) a conversation: select it and refresh the list order.
@@ -83,9 +87,28 @@ export default function App() {
           <span className="logo" aria-hidden>
             V
           </span>
-          VectorFlow
+          <span className="brand-name">VectorFlow</span>
         </div>
         <div className="topbar-right">
+          {user.role === "ADMIN" && (
+            <button
+              className={`btn ghost small ${view === "usage" ? "active" : ""}`}
+              aria-pressed={view === "usage"}
+              aria-label={view === "usage" ? "Back to chat" : "Usage dashboard"}
+              onClick={() => setView((v) => (v === "usage" ? "chat" : "usage"))}
+            >
+              {view === "usage" ? (
+                <>
+                  ← <span className="hide-narrow">Back to chat</span>
+                  <span className="only-narrow">Chat</span>
+                </>
+              ) : (
+                <>
+                  📊 <span className="hide-narrow">Usage</span>
+                </>
+              )}
+            </button>
+          )}
           <span className="user-email">{user.email}</span>
           <span className={`badge role-${user.role.toLowerCase()}`}>{user.role}</span>
           <button className="btn ghost small" onClick={logout}>
@@ -117,7 +140,11 @@ export default function App() {
           )}
         </aside>
         <main className="main">
-          <ChatPanel canEdit={canEdit} conversationId={conversationId} onConversation={onConversation} onError={handleError} />
+          {view === "usage" && user.role === "ADMIN" ? (
+            <Dashboard onError={handleError} />
+          ) : (
+            <ChatPanel canEdit={canEdit} conversationId={conversationId} onConversation={onConversation} onError={handleError} />
+          )}
         </main>
       </div>
     </div>

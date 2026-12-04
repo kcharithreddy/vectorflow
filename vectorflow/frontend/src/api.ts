@@ -104,6 +104,30 @@ export interface Conversation {
   sharedAt?: string | null;
 }
 
+export interface LabelCount {
+  label: string;
+  count: number;
+}
+
+export interface UsageStats {
+  days: number;
+  users: number;
+  activeUsers7d: number;
+  documents: number;
+  conversations: number;
+  questions: number;
+  answers: number;
+  sharedConversations: number;
+  helpful: number;
+  notHelpful: number;
+  satisfaction: number | null;
+  questionsPerDay: { date: string; count: number }[];
+  answerTypes: LabelCount[];
+  models: LabelCount[];
+  topDocuments: LabelCount[];
+  recentNegativeFeedback: { question: string | null; answer: string; note: string | null; at: string | null }[];
+}
+
 export interface SharedConversation {
   title: string;
   sharedAt: string;
@@ -438,6 +462,17 @@ export const api = {
       throw new ApiError(message);
     }
     return res.json();
+  },
+
+  /** Admin usage dashboard. */
+  async usageStats(days: number) {
+    const d = await gql<{ usageStats: UsageStats }>(
+      `query($d:Int){ usageStats(days:$d){ days users activeUsers7d documents conversations questions answers sharedConversations
+         helpful notHelpful satisfaction questionsPerDay{ date count } answerTypes{ label count } models{ label count }
+         topDocuments{ label count } recentNegativeFeedback{ question answer note at } } }`,
+      { d: days },
+    );
+    return d.usageStats;
   },
 
   /** Full text of a document, for previewing a cited source. */

@@ -36,7 +36,11 @@ render as rich Markdown, and cite the exact source passages they came from.
 - **Microservices**: Spring Boot GraphQL gateway + FastAPI AI service + React app, 6 containers with Docker Compose
 - **Security in depth**: JWT + roles, login lockout, per-user rate limits, GraphQL depth limits, CSP and security headers, audit log ([SECURITY.md](SECURITY.md))
 - **Measured quality**: an evaluation suite scores 100% retrieval hit@1 and 100% off-topic honesty on its benchmark ([results](#-evaluation))
-- **154 automated tests** (85 Python, 69 Java) + browser end-to-end tests, CI on every push, Dependabot
+- **👍/👎 feedback** on every answer with an optional "what was wrong?" note, kept private to the asker and admins
+- **Source preview**: click any cited source to open the full document with the cited passage highlighted
+- **Share a chat** by read-only link (an unguessable 256-bit token showing a snapshot; turn it off at any time)
+- **Admin usage dashboard**: questions per day, answer sources and models, satisfaction rate, most-used documents and recent 👎 notes
+- **169 automated tests** (85 Python, 84 Java) + browser end-to-end tests, CI on every push, Dependabot
 - **Versioned database migrations** with Flyway (existing databases upgrade in place)
 
 <table>
@@ -46,6 +50,10 @@ render as rich Markdown, and cite the exact source passages they came from.
 </tr>
 <tr>
 <td colspan="2"><img src="docs/images/answer-modes.png" alt="Answer modes, badges and model picker"><br><sub><b>Auto mode</b>: a general question gets a 🌐 general-knowledge answer (with a table), while a question about the user's infrastructure is answered 📄 from their documents by the selected model, with a citation.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/usage-dashboard.png" alt="Admin usage dashboard"><br><sub><b>Usage dashboard</b> (admins): activity, answer sources, models, satisfaction and the most-used documents.</sub></td>
+<td width="50%"><img src="docs/images/shared-chat.png" alt="A shared conversation"><br><sub><b>Shared chat</b>: a read-only snapshot anyone with the link can open, without signing in.</sub></td>
 </tr>
 </table>
 
@@ -599,11 +607,20 @@ The answer cites sources by number (`[1]`, `[2]`) matching the order of `sources
 
 **Chat history** (only ever your own conversations):
 ```graphql
+mutation { rateMessage(id: "message-uuid", rating: -1, note: "Wrong number of days") { id feedback } }
+mutation { shareConversation(id: "uuid") { shareToken sharedAt } }   # public page: /share/<shareToken>
+mutation { unshareConversation(id: "uuid") { id } }
+query { documentContent(id: "document-uuid") { title chunks { index text } } }
+query { usageStats(days: 14) { questions satisfaction questionsPerDay { date count } topDocuments { label count } } }  # ADMIN
 query { conversations(limit: 20) { id title updatedAt } }
 query { conversation(id: "uuid") { title messages { role content confidence sources { title } } } }
 mutation { renameConversation(id: "uuid", title: "Leave policy") { id title } }
 mutation { deleteConversation(id: "uuid") { success } }
 ```
+
+A shared conversation is served without login by `GET /api/shared/{token}` (rate limited per IP,
+`Cache-Control: no-store`, `X-Robots-Tag: noindex`). It returns only the questions, answers and
+sources up to the moment of sharing: never the owner, ratings or feedback notes.
 
 **Current user:**
 ```graphql
