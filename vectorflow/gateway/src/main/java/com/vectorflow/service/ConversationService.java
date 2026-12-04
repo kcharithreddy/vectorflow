@@ -49,6 +49,35 @@ public class ConversationService {
      */
     @Transactional
     public Turn prepareTurn(User user, String conversationId, String question, boolean regenerate) {
+        return prepareTurn(user, conversationId, question, regenerate, false);
+    }
+
+    /**
+     * @param editLast replace the last question (and its answer) with {@code question},
+     *                 like editing your last message in ChatGPT
+     */
+    @Transactional
+    public Turn prepareTurn(User user, String conversationId, String question, boolean regenerate, boolean editLast) {
+        if (editLast && !regenerate) {
+            Conversation conv = requireOwned(user, conversationId);
+            List<ChatMessage> recent = recentNewestFirst(conv, HISTORY_MESSAGES + 2);
+            int i = 0;
+            while (i < recent.size() && ChatMessage.ASSISTANT.equals(recent.get(i).getRole())) {
+                messages.delete(recent.get(i++));
+            }
+            if (i >= recent.size()) {
+                throw GatewayException.badRequest("There is no question to edit");
+            }
+            messages.delete(recent.get(i));
+            List<ChatMessage> before = new ArrayList<>(recent.subList(i + 1, recent.size()));
+            if (before.size() > HISTORY_MESSAGES) {
+                before = new ArrayList<>(before.subList(0, HISTORY_MESSAGES));
+            }
+            messages.save(ChatMessage.builder()
+                    .id(UUID.randomUUID()).conversation(conv).role(ChatMessage.USER).content(question).build());
+            touch(conv);
+            return new Turn(conv, question, toHistory(before), false);
+        }
         if (regenerate) {
             Conversation conv = requireOwned(user, conversationId);
             List<ChatMessage> recent = recentNewestFirst(conv, HISTORY_MESSAGES + 2);

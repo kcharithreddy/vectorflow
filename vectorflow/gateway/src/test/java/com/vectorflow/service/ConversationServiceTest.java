@@ -92,6 +92,32 @@ class ConversationServiceTest {
     }
 
     @Test
+    void editingTheLastQuestionReplacesItAndItsAnswer() {
+        ChatMessage lastAnswer = msg("assistant", "old answer", 1);
+        ChatMessage lastQuestion = msg("user", "Q2 with a typo", 2);
+        when(messages.findByConversationOrderByCreatedAtDesc(eq(conv), any())).thenReturn(new ArrayList<>(List.of(
+                lastAnswer, lastQuestion, msg("assistant", "A1", 3), msg("user", "Q1", 4))));
+        var turn = service.prepareTurn(alice, conv.getId().toString(), "Q2 fixed", false, true);
+        verify(messages).delete(lastAnswer);
+        verify(messages).delete(lastQuestion);
+        ArgumentCaptor<ChatMessage> saved = ArgumentCaptor.forClass(ChatMessage.class);
+        verify(messages).save(saved.capture());
+        assertThat(saved.getValue().getContent()).isEqualTo("Q2 fixed");
+        assertThat(turn.question()).isEqualTo("Q2 fixed");
+        assertThat(turn.history()).extracting(m -> m.get("content")).containsExactly("Q1", "A1");
+    }
+
+    @Test
+    void editingNeedsAQuestionAndYourOwnConversation() {
+        when(messages.findByConversationOrderByCreatedAtDesc(eq(conv), any())).thenReturn(new ArrayList<>());
+        assertThatThrownBy(() -> service.prepareTurn(alice, conv.getId().toString(), "x", false, true))
+                .hasMessageContaining("no question to edit");
+        User mallory = User.builder().id(UUID.randomUUID()).email("mallory@x.io").role(Role.VIEWER).build();
+        assertThatThrownBy(() -> service.prepareTurn(mallory, conv.getId().toString(), "x", false, true))
+                .isInstanceOf(GatewayException.class);
+    }
+
+    @Test
     void answersRememberTheirTypeAndModel() {
         when(conversations.findById(conv.getId())).thenReturn(java.util.Optional.of(conv));
         service.saveAnswer(conv.getId(), " Paris. ", null, 0.8, "general", "gpt-4o");

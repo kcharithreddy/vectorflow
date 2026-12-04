@@ -36,6 +36,13 @@ public class User {
     @Builder.Default
     private Role role = Role.VIEWER;
 
+    /** Tokens issued before this moment are no longer accepted (null = never changed). */
+    @Column(name = "password_changed_at")
+    private LocalDateTime passwordChangedAt;
+
+    @Column(name = "last_login_at")
+    private LocalDateTime lastLoginAt;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 

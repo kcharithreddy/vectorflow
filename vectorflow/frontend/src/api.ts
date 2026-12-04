@@ -128,6 +128,23 @@ export interface UsageStats {
   recentNegativeFeedback: { question: string | null; answer: string; note: string | null; at: string | null }[];
 }
 
+/** An account as the admin Users page sees it. */
+export interface UserAccount {
+  id: string;
+  email: string;
+  role: Role;
+  createdAt: string | null;
+  lastLoginAt: string | null;
+  documentCount: number;
+  conversationCount: number;
+}
+
+export interface AccountWithPassword {
+  user: UserAccount;
+  /** Shown once; null when the admin chose the password. */
+  temporaryPassword: string | null;
+}
+
 export interface PublicConfig {
   demoAccounts: boolean;
   registration: boolean;
@@ -173,6 +190,7 @@ export interface ConversationEvent {
 export interface Filters {
   category?: string;
   tags?: string[];
+  documentIds?: string[];
 }
 
 export class ApiError extends Error {
@@ -236,10 +254,12 @@ function cleanFilters(f?: Filters): Filters | null {
   const out: Filters = {};
   if (f.category?.trim()) out.category = f.category.trim();
   if (f.tags?.length) out.tags = f.tags;
+  if (f.documentIds?.length) out.documentIds = f.documentIds;
   return Object.keys(out).length ? out : null;
 }
 
 const USER_FIELDS = "id email role createdAt";
+const ACCOUNT_FIELDS = "id email role createdAt lastLoginAt documentCount conversationCount";
 
 export const api = {
   async login(email: string, password: string) {
@@ -345,6 +365,10 @@ export const api = {
       regenerate?: boolean;
       mode?: AnswerMode;
       model?: string | null;
+      /** Only answer from these documents. */
+      documentIds?: string[];
+      /** Replace the conversation's last question (and its answer) with this one. */
+      editLast?: boolean;
       onConversation?: (c: ConversationEvent) => void;
     } = {},
   ): Promise<AskResult> {
@@ -368,6 +392,8 @@ export const api = {
           regenerate: opts.regenerate ?? false,
           mode: opts.mode ?? "auto",
           model: opts.model || null,
+          documentIds: opts.documentIds?.length ? opts.documentIds : (f?.documentIds ?? null),
+          editLast: opts.editLast ?? false,
         }),
         signal: opts.signal,
       });
@@ -546,6 +572,50 @@ export const api = {
 
   async deleteConversation(id: string) {
     await gql(`mutation($id:ID!){ deleteConversation(id:$id){ success } }`, { id });
+  },
+
+  /** Admin: every account with activity counts. */
+  async users() {
+    const d = await gql<{ users: UserAccount[] }>(`{ users { ${ACCOUNT_FIELDS} } }`);
+    return d.users;
+  },
+
+  /** Admin: create an account. Without a password a temporary one is generated and returned once. */
+  async createUser(email: string, role: Role, password?: string) {
+    const d = await gql<{ createUser: AccountWithPassword }>(
+      `mutation($i:CreateUserInput!){ createUser(input:$i){ temporaryPassword user{ ${ACCOUNT_FIELDS} } } }`,
+      { i: { email, role, password: password || null } },
+    );
+    return d.createUser;
+  },
+
+  async resetUserPassword(userId: string) {
+    const d = await gql<{ resetUserPassword: AccountWithPassword }>(
+      `mutation($id:ID!){ resetUserPassword(userId:$id){ temporaryPassword user{ ${ACCOUNT_FIELDS} } } }`,
+      { id: userId },
+    );
+    return d.resetUserPassword;
+  },
+
+  async deleteUser(userId: string) {
+    await gql(`mutation($id:ID!){ deleteUser(userId:$id){ success } }`, { id: userId });
+  },
+
+  async assignRole(userId: string, role: Role) {
+    const d = await gql<{ assignRole: { user: User } }>(
+      `mutation($i:AssignRoleInput!){ assignRole(input:$i){ user{ ${USER_FIELDS} } } }`,
+      { i: { userId, role } },
+    );
+    return d.assignRole.user;
+  },
+
+  /** Change your own password. Other sessions are signed out; the returned token keeps this one going. */
+  async changePassword(currentPassword: string, newPassword: string) {
+    const d = await gql<{ changePassword: { token: string; user: User } }>(
+      `mutation($c:String!,$n:String!){ changePassword(currentPassword:$c,newPassword:$n){ token user{ ${USER_FIELDS} } } }`,
+      { c: currentPassword, n: newPassword },
+    );
+    return d.changePassword;
   },
 
   async search(query: string, limit = 8, filters?: Filters) {

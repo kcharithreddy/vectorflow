@@ -9,10 +9,12 @@ interface Props {
   canEdit: boolean;
   version: number;
   onChanged: () => void;
+  /** Start a chat limited to this document. */
+  onAsk: (doc: { id: string; title: string }) => void;
   onError: (err: unknown) => string;
 }
 
-export default function DocumentsPanel({ user, canEdit, version, onChanged, onError }: Props) {
+export default function DocumentsPanel({ user, canEdit, version, onChanged, onAsk, onError }: Props) {
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -99,6 +101,11 @@ export default function DocumentsPanel({ user, canEdit, version, onChanged, onEr
                   {d.metadata?.category && <span className="chip">{d.metadata.category}</span>}
                 </span>
               </div>
+              {d.status === "COMPLETED" && (
+                <button className="icon-btn" title="Ask about this document" aria-label={`Ask about ${d.title}`} onClick={() => onAsk({ id: d.id, title: d.title })}>
+                  <Icon name="chat" size={15} />
+                </button>
+              )}
               {canDelete(d) && (
                 <button className="icon-btn danger" aria-label={`Delete ${d.title}`} disabled={deleting === d.id} onClick={() => remove(d)}>
                   {deleting === d.id ? "…" : <Icon name="trash" size={15} />}
@@ -109,7 +116,17 @@ export default function DocumentsPanel({ user, canEdit, version, onChanged, onEr
         </ul>
       )}
 
-      {open && <DocumentPreview documentId={open.id} title={open.title} onClose={() => setOpen(null)} />}
+      {open && (
+        <DocumentPreview
+          documentId={open.id}
+          title={open.title}
+          onClose={() => setOpen(null)}
+          onAsk={() => {
+            setOpen(null);
+            onAsk({ id: open.id, title: open.title });
+          }}
+        />
+      )}
 
       {adding && (
         <AddDocumentModal

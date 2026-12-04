@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, getToken, setToken, type User } from "./api";
+import AccountDialog from "./components/AccountDialog";
 import AuthScreen from "./components/AuthScreen";
 import ChatList from "./components/ChatList";
 import ChatPanel from "./components/ChatPanel";
 import Dashboard from "./components/Dashboard";
 import DocumentsPanel from "./components/DocumentsPanel";
 import Icon, { Logo } from "./components/Icons";
+import UsersPage from "./components/UsersPage";
+
+/** A document the chat is limited to. */
+export interface DocScope {
+  id: string;
+  title: string;
+}
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -15,7 +23,9 @@ export default function App() {
   const [sideTab, setSideTab] = useState<"chats" | "docs">("chats");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [chatsVersion, setChatsVersion] = useState(0);
-  const [view, setView] = useState<"chat" | "usage">("chat");
+  const [view, setView] = useState<"chat" | "usage" | "users">("chat");
+  const [scope, setScope] = useState<DocScope | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   // Restore the session from a saved token.
   useEffect(() => {
@@ -34,11 +44,22 @@ export default function App() {
     setToken(null);
     setUser(null);
     setConversationId(null);
+    setScope(null);
+    setAccountOpen(false);
     setView("chat");
   }, []);
 
   const selectConversation = useCallback((id: string | null) => {
     setConversationId(id);
+    setScope(null);
+    setSidebarOpen(false);
+    setView("chat");
+  }, []);
+
+  // "Ask about this document": a new chat limited to that document.
+  const askAbout = useCallback((doc: DocScope) => {
+    setConversationId(null);
+    setScope(doc);
     setSidebarOpen(false);
     setView("chat");
   }, []);
@@ -117,20 +138,22 @@ export default function App() {
               canEdit={canEdit}
               version={docsVersion}
               onChanged={() => setDocsVersion((v) => v + 1)}
+              onAsk={askAbout}
               onError={handleError}
             />
           )}
         </div>
         <div className="side-foot">
-          <span className="avatar" aria-hidden>
-            {name.charAt(0).toUpperCase()}
-          </span>
-          <div className="who">
-            <span className="user-email" title={user.email}>
-              {user.email}
+          <button className="account-btn" onClick={() => setAccountOpen(true)} title="Account settings">
+            <span className="avatar" aria-hidden>
+              {name.charAt(0).toUpperCase()}
             </span>
-            <span className={`role role-${user.role.toLowerCase()}`}>{user.role.toLowerCase()}</span>
-          </div>
+            <span className="who">
+              <span className="user-email">{user.email}</span>
+              <span className={`role role-${user.role.toLowerCase()}`}>{user.role.toLowerCase()}</span>
+            </span>
+            <span className="sr-only">Account settings</span>
+          </button>
           <button className="icon-btn" onClick={logout} title="Sign out">
             <Icon name="logout" />
             <span className="sr-only">Sign out</span>
@@ -144,18 +167,37 @@ export default function App() {
           <button className="icon-btn only-mobile" aria-label="Toggle sidebar" onClick={() => setSidebarOpen((o) => !o)}>
             <Icon name="menu" />
           </button>
-          <div className="topbar-title">{view === "usage" ? "Usage" : "VectorFlow"}</div>
+          <div className="topbar-title">{view === "usage" ? "Usage" : view === "users" ? "Users" : "VectorFlow"}</div>
           <div className="topbar-right">
             {user.role === "ADMIN" && (
-              <button
-                className={`btn ghost small ${view === "usage" ? "active" : ""}`}
-                aria-pressed={view === "usage"}
-                aria-label={view === "usage" ? "Back to chat" : "Usage dashboard"}
-                onClick={() => setView((v) => (v === "usage" ? "chat" : "usage"))}
-              >
-                <Icon name={view === "usage" ? "back" : "chart"} size={16} />
-                <span className="hide-narrow">{view === "usage" ? "Back to chat" : "Usage"}</span>
-              </button>
+              <>
+                <button
+                  className={`btn ghost small ${view === "users" ? "active" : ""}`}
+                  aria-pressed={view === "users"}
+                  aria-label="Users"
+                  title="Users"
+                  onClick={() => setView((v) => (v === "users" ? "chat" : "users"))}
+                >
+                  <Icon name="users" size={16} />
+                  <span className="hide-narrow">Users</span>
+                </button>
+                <button
+                  className={`btn ghost small ${view === "usage" ? "active" : ""}`}
+                  aria-pressed={view === "usage"}
+                  aria-label="Usage dashboard"
+                  title="Usage"
+                  onClick={() => setView((v) => (v === "usage" ? "chat" : "usage"))}
+                >
+                  <Icon name="chart" size={16} />
+                  <span className="hide-narrow">Usage</span>
+                </button>
+                {view !== "chat" && (
+                  <button className="btn ghost small" aria-label="Back to chat" title="Back to chat" onClick={() => setView("chat")}>
+                    <Icon name="back" size={16} />
+                    <span className="hide-narrow">Chat</span>
+                  </button>
+                )}
+              </>
             )}
             <button className="icon-btn only-mobile" aria-label="New chat" onClick={newChat}>
               <Icon name="edit" />
@@ -164,16 +206,31 @@ export default function App() {
         </header>
         {view === "usage" && user.role === "ADMIN" ? (
           <Dashboard onError={handleError} />
+        ) : view === "users" && user.role === "ADMIN" ? (
+          <UsersPage me={user} onError={handleError} />
         ) : (
           <ChatPanel
             canEdit={canEdit}
             userName={name}
             conversationId={conversationId}
+            scope={scope}
+            onClearScope={() => setScope(null)}
             onConversation={onConversation}
             onError={handleError}
           />
         )}
       </main>
+      {accountOpen && (
+        <AccountDialog
+          user={user}
+          onClose={() => setAccountOpen(false)}
+          onPasswordChanged={(token, u) => {
+            setToken(token);
+            setUser(u);
+          }}
+          onError={handleError}
+        />
+      )}
     </div>
   );
 }

@@ -104,7 +104,7 @@ git pull && docker compose up -d --build
 
 **Change settings** (admin password, sign-ups, domain, front door): run `bash deploy/setup.sh` again. Existing secrets are kept, so data and logins keep working. Changing `ADMIN_PASSWORD` resets the admin's password at the next start.
 
-**Give someone upload rights:** they create an account (or you turn sign-ups on briefly), then an admin changes their role.
+**Add people:** sign in as the admin and open **Users** (top right). *Add user* creates an account with the role you pick and shows a temporary password once; send it to them, and they can change it under their name at the bottom left (**Account settings**). The same page changes roles, resets forgotten passwords and removes accounts. With sign-ups off, this is the only way in.
 
 ## Backups
 

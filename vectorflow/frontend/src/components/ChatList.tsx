@@ -26,6 +26,7 @@ export default function ChatList({ activeId, version, onSelect, onError }: Props
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sharing, setSharing] = useState<Conversation | null>(null);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -66,8 +67,10 @@ export default function ChatList({ activeId, version, onSelect, onError }: Props
     }
   }
 
+  const q = query.trim().toLowerCase();
+  const shown = q ? items.filter((c) => c.title.toLowerCase().includes(q)) : items;
   const groups: [string, Conversation[]][] = [];
-  for (const c of items) {
+  for (const c of shown) {
     const g = group(c.updatedAt);
     const last = groups[groups.length - 1];
     if (last && last[0] === g) last[1].push(c);
@@ -76,11 +79,30 @@ export default function ChatList({ activeId, version, onSelect, onError }: Props
 
   return (
     <div className="chats">
+      {items.length > 0 && (
+        <label className="chat-search">
+          <Icon name="search" size={15} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+            placeholder="Search chats"
+            aria-label="Search chats"
+          />
+          {query && (
+            <button className="icon-btn small" aria-label="Clear search" onClick={() => setQuery("")}>
+              <Icon name="close" size={14} />
+            </button>
+          )}
+        </label>
+      )}
       {error && <div className="alert error">{error}</div>}
       {loading ? (
         <p className="muted pad">Loading…</p>
       ) : items.length === 0 ? (
         <p className="muted pad small">No conversations yet. Ask a question to start one.</p>
+      ) : shown.length === 0 ? (
+        <p className="muted pad small">No chats match “{query.trim()}”.</p>
       ) : (
         groups.map(([label, list]) => (
           <div key={label} className="chat-group">

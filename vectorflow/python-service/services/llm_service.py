@@ -98,11 +98,14 @@ If the message is already standalone, return it unchanged. Return only the query
     ) -> List[Dict[str, Any]]:
         """Embed the question and fetch the most relevant chunks (hybrid search)."""
         query_embedding = await self.embedding_service.generate_embedding_async(question)
+        # Chatting with specific documents: always use their best passages, even for
+        # questions like "summarize this" that resemble no passage in particular.
+        scoped = bool(filters and filters.get("document_ids"))
         return await self.qdrant_service.search_async(
             query_embedding=query_embedding,
             limit=max_sources,
             filters=filters,
-            min_score=self.min_relevance or None,
+            min_score=None if scoped else (self.min_relevance or None),
             query_text=question,
         )
 

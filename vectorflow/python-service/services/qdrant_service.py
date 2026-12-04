@@ -412,6 +412,10 @@ class QdrantService:
             )
         if filters.get("tags"):
             conditions.append(FieldCondition(key="metadata.tags", match=MatchAny(any=list(filters["tags"]))))
+        if filters.get("document_ids"):
+            conditions.append(
+                FieldCondition(key="document_id", match=MatchAny(any=list(filters["document_ids"])))
+            )
         if filters.get("date_from") or filters.get("date_to"):
             conditions.append(
                 FieldCondition(

@@ -77,9 +77,24 @@ class SearchFilter(BaseModel):
     tags: Optional[List[str]] = None
     date_from: Optional[datetime] = None
     date_to: Optional[datetime] = None
+    document_ids: Optional[List[str]] = Field(
+        default=None,
+        max_length=20,
+        description="Only use these documents (chat with a document). Relevance cut-offs don't apply.",
+    )
+
+    @field_validator("document_ids")
+    @classmethod
+    def _valid_document_ids(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if not v:
+            return None
+        try:
+            return list(dict.fromkeys(str(uuid.UUID(d)) for d in v))
+        except (ValueError, TypeError) as exc:
+            raise ValueError("document_ids must be UUIDs") from exc
 
     def is_empty(self) -> bool:
-        return not (self.category or self.tags or self.date_from or self.date_to)
+        return not (self.category or self.tags or self.date_from or self.date_to or self.document_ids)
 
 
 class SearchRequest(BaseModel):

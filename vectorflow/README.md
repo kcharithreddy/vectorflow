@@ -13,7 +13,7 @@ render as rich Markdown, and cite the exact source passages they came from.
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776ab)
 ![React 18](https://img.shields.io/badge/React-18-61dafb)
 ![Qdrant](https://img.shields.io/badge/Vector%20DB-Qdrant-dc244c)
-![Tests](https://img.shields.io/badge/tests-133%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-198%20passing-brightgreen)
 
 <img src="docs/images/demo.gif" alt="VectorFlow demo: a conversation with streamed, cited answers, a follow-up question and a formatted Markdown answer" width="860">
 
@@ -40,7 +40,10 @@ render as rich Markdown, and cite the exact source passages they came from.
 - **Source preview**: click any cited source to open the full document with the cited passage highlighted
 - **Share a chat** by read-only link (an unguessable 256-bit token showing a snapshot; turn it off at any time)
 - **Admin usage dashboard**: questions per day, answer sources and models, satisfaction rate, most-used documents and recent 👎 notes
-- **176 automated tests** (85 Python, 91 Java) + browser end-to-end tests, CI on every push, Dependabot
+- **Ask about one document**: start a chat limited to a single document from the Documents tab or its preview; answers and citations come only from it
+- **Edit your last question** and get a fresh answer (the old question and answer are replaced, also in the saved history), and **search your chats** from the sidebar
+- **Team accounts**: admins add users (with a one-time temporary password), change roles, reset passwords and remove accounts on a Users page; everyone can change their password in Account settings, which signs out their other sessions
+- **198 automated tests** (91 Python, 107 Java) + browser end-to-end tests, CI on every push, Dependabot
 - **One-command deployment** with HTTPS (`deploy/setup.sh`), production hardening and backups ([guide](docs/DEPLOY.md))
 - **Polished, responsive UI**: ChatGPT-style layout, light and dark themes, mobile drawer, keyboard friendly
 - **Versioned database migrations** with Flyway (existing databases upgrade in place)
@@ -493,9 +496,10 @@ The script asks how people should reach the app (your own domain with automatic 
 |------|--------|
 | **VIEWER** (default for new registrations) | `search`, `ask`, `documents`, `me` |
 | **EDITOR** | Everything a viewer can, plus `ingest` / `bulkIngest`, and `deleteDocument` for documents **they** ingested |
-| **ADMIN** | Everything, including deleting any document and `assignRole` |
+| **ADMIN** | Everything, including deleting any document, the Users page (`users`, `createUser`, `assignRole`, `resetUserPassword`, `deleteUser`) and the usage dashboard |
 
 Roles are read from the database on every request, so a role change takes effect immediately (no need to log in again).
+Changing or resetting a password revokes every token issued before it (`changePassword(currentPassword, newPassword)` returns a fresh token for the current session).
 
 ---
 
@@ -516,6 +520,13 @@ mutation {
 ```
 
 Emails are case-insensitive; passwords must be 8-72 characters.
+
+```graphql
+mutation { changePassword(currentPassword: "old-pass-1", newPassword: "new-pass-2") { token } }
+
+# Admins: create an account; without a password a temporary one is returned once
+mutation { createUser(input: { email: "sam@example.com", role: "EDITOR" }) { temporaryPassword user { id email role } } }
+```
 
 ### Document Operations
 

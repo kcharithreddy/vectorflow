@@ -109,6 +109,9 @@ public class AccountBootstrap implements ApplicationRunner {
         }
         // ADMIN_PASSWORD is the source of truth: changing it in .env resets the password.
         if (admin.getPasswordHash() == null || !encoder.matches(adminPassword, admin.getPasswordHash())) {
+            if (admin.getPasswordHash() != null) {
+                admin.setPasswordChangedAt(java.time.LocalDateTime.now()); // sign out old sessions
+            }
             admin.setPasswordHash(encoder.encode(adminPassword));
             changed = true;
         }

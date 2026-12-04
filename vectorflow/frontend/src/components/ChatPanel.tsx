@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import type { DocScope } from "../App";
 import { api, type AnswerMode, type AskResult, type ChatOptions, type ConversationEvent, type SearchHit } from "../api";
 import DocumentPreview from "./DocumentPreview";
 import Icon, { Logo, type IconName } from "./Icons";
@@ -18,6 +19,9 @@ interface Props {
   userName?: string;
   /** Conversation to show; null = a new, empty chat. */
   conversationId: string | null;
+  /** Only answer from this document (a new chat started with "Ask about this document"). */
+  scope?: DocScope | null;
+  onClearScope?: () => void;
   /** Called when the server creates/continues a conversation for a message we sent. */
   onConversation: (c: ConversationEvent) => void;
   onError: (err: unknown) => string;
@@ -44,6 +48,13 @@ const EXAMPLES: Record<AnswerMode, Example[]> = {
   documents: [...DOC_EXAMPLES, { icon: "sparkle", title: "Explain a topic", sub: "Simply, from your documents", prompt: "Explain this topic simply" }],
   general: [...GENERAL_EXAMPLES, { icon: "zap", title: "Brainstorm", sub: "Five ideas for a weekend project", prompt: "Give me five ideas for a weekend coding project" }],
 };
+
+const SCOPED_EXAMPLES: Example[] = [
+  { icon: "book", title: "Summarize it", sub: "The main ideas, with citations", prompt: "Summarize this document" },
+  { icon: "bulb", title: "Key points", sub: "What should I take away?", prompt: "What are the key points of this document?" },
+  { icon: "target", title: "Action items", sub: "Decisions, dates and next steps", prompt: "List any decisions, dates and action items in this document" },
+  { icon: "sparkle", title: "Explain simply", sub: "As if I were new to the topic", prompt: "Explain this document simply, as if I were new to the topic" },
+];
 
 const MODE_ICON: Record<AnswerMode, IconName> = { auto: "sparkle", documents: "doc", general: "globe" };
 
@@ -79,7 +90,7 @@ function save(key: string, value: string) {
 
 let nextId = 1;
 
-export default function ChatPanel({ canEdit, userName, conversationId, onConversation, onError }: Props) {
+export default function ChatPanel({ canEdit, userName, conversationId, scope = null, onClearScope, onConversation, onError }: Props) {
   const [mode, setMode] = useState<Mode>("ask");
   const [input, setInput] = useState("");
   const [category, setCategory] = useState("");
@@ -173,8 +184,13 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
     el.style.height = `${el.scrollHeight}px`;
   }, [input]);
 
-  async function streamAnswer(question: string, regenerate = false) {
-    const filters = category.trim() ? { category: category.trim() } : undefined;
+  function currentFilters() {
+    if (scope) return { documentIds: [scope.id] };
+    return category.trim() ? { category: category.trim() } : undefined;
+  }
+
+  async function streamAnswer(question: string, regenerate = false, editLast = false) {
+    const filters = currentFilters();
     const id = nextId++;
     const controller = new AbortController();
     abortRef.current = controller;
@@ -187,7 +203,8 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
         signal: controller.signal,
         conversationId: shownConversation.current,
         regenerate,
-        mode: answerMode,
+        editLast,
+        mode: scope ? "documents" : answerMode,
         model: options ? model : null,
         onConversation: (c) => {
           shownConversation.current = c.id;
@@ -219,8 +236,7 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
       if (mode === "ask") {
         await streamAnswer(q);
       } else {
-        const filters = category.trim() ? { category: category.trim() } : undefined;
-        const hits = await api.search(q, 8, filters);
+        const hits = await api.search(q, 8, currentFilters());
         setMessages((m) => [...m, { id: nextId++, role: "results", hits, query: q }]);
       }
     } catch (err) {
@@ -240,6 +256,25 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
     setBusy(true);
     try {
       await streamAnswer("", true);
+    } catch (err) {
+      setMessages((m) => [...m, { id: nextId++, role: "error", text: onError(err) }]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Replace the last question with an edited one and answer it again. */
+  async function editLast(text: string) {
+    const q = text.trim();
+    if (!q || busy) return;
+    const saved = !!shownConversation.current;
+    setMessages((m) => {
+      const at = m.map((x) => x.role).lastIndexOf("user");
+      return [...(at >= 0 ? m.slice(0, at) : m), { id: nextId++, role: "user", text: q, mode: "ask" }];
+    });
+    setBusy(true);
+    try {
+      await streamAnswer(q, false, saved);
     } catch (err) {
       setMessages((m) => [...m, { id: nextId++, role: "error", text: onError(err) }]);
     } finally {
@@ -282,6 +317,8 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
   }
 
   const lastAnswerId = [...messages].reverse().find((m) => m.role === "answer")?.id;
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const editableId = lastUser?.role === "user" && lastUser.mode === "ask" ? lastUser.id : undefined;
   const streaming = busy && messages.length > 0 && messages[messages.length - 1].role === "answer";
 
   const modeInfo = ANSWER_MODES.find((m) => m.value === answerMode);
@@ -296,11 +333,14 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
           <div className="welcome">
             <Logo size={48} />
             <h1>
-              {greeting()}
-              {prettyName ? `, ${prettyName}` : ""}
+              {scope ? "Ask about this document" : `${greeting()}${prettyName ? `, ${prettyName}` : ""}`}
             </h1>
             <p className="muted">
-              {answerMode === "general" ? (
+              {scope ? (
+                <>
+                  Answers come only from <strong>{scope.title}</strong>, with citations like <span className="cite static">1</span>.
+                </>
+              ) : answerMode === "general" ? (
                 "Ask me anything. I remember the conversation, so you can ask follow-up questions."
               ) : (
                 <>
@@ -310,7 +350,7 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
               )}
             </p>
             <div className="examples">
-              {EXAMPLES[answerMode].map((ex) => (
+              {(scope ? SCOPED_EXAMPLES : EXAMPLES[answerMode]).map((ex) => (
                 <button key={ex.prompt} className="example" onClick={() => send(ex.prompt)}>
                   <span className="example-icon">
                     <Icon name={ex.icon} size={18} />
@@ -328,6 +368,7 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
               message={m}
               canRegenerate={m.id === lastAnswerId && !busy && !!shownConversation.current}
               onRegenerate={regenerate}
+              onEdit={m.id === editableId && !busy ? editLast : undefined}
               onRate={rate}
               onOpen={setPreview}
             />
@@ -350,13 +391,25 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
 
       <form className="composer" onSubmit={onSubmit}>
         <div className="composer-box">
+          {scope && (
+            <div className="scope-chip" title="Answers come only from this document">
+              <Icon name="doc" size={14} />
+              <span className="scope-label">Asking about</span>
+              <span className="scope-title">{scope.title}</span>
+              {onClearScope && (
+                <button type="button" className="icon-btn small" aria-label="Stop limiting to this document" title="Ask about all documents" onClick={onClearScope}>
+                  <Icon name="close" size={13} />
+                </button>
+              )}
+            </div>
+          )}
           <textarea
             ref={textareaRef}
             rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder={mode === "ask" ? "Message VectorFlow…" : "Search your documents…"}
+            placeholder={scope ? `Ask about ${scope.title}…` : mode === "ask" ? "Message VectorFlow…" : "Search your documents…"}
             aria-label="Message"
           />
           <div className="composer-bar">
@@ -370,7 +423,7 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
                 Search
               </button>
             </div>
-            {mode === "ask" && (
+            {mode === "ask" && !scope && (
               <label className="pill" title={modeInfo?.hint}>
                 <Icon name={MODE_ICON[answerMode]} size={14} />
                 <select className="picker" value={answerMode} onChange={(e) => chooseMode(e.target.value as AnswerMode)} aria-label="Answer from">
@@ -394,10 +447,12 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
                 </select>
               </label>
             )}
+            {!scope && (
             <label className={`pill filter-pill ${category.trim() ? "on" : ""}`} title="Only use documents in this category">
               <Icon name="filter" size={14} />
               <input className="filter" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" aria-label="Category filter" />
             </label>
+            )}
             <span className="spacer" />
             {streaming ? (
               <button className="send-btn btn stop" type="button" onClick={stop} aria-label="Stop generating" title="Stop generating">
@@ -411,7 +466,7 @@ export default function ChatPanel({ canEdit, userName, conversationId, onConvers
           </div>
         </div>
         <p className="hint center">
-          {mode === "ask" ? modeInfo?.hint : "Hybrid keyword + meaning search"} · Shift+Enter for a new line
+          {scope ? "Only this document is used" : mode === "ask" ? modeInfo?.hint : "Hybrid keyword + meaning search"} · Shift+Enter for a new line
         </p>
       </form>
     </div>
@@ -448,29 +503,21 @@ function MessageView({
   message,
   canRegenerate,
   onRegenerate,
+  onEdit,
   onRate,
   onOpen,
 }: {
   message: Message;
   canRegenerate: boolean;
   onRegenerate: () => void;
+  /** Set on the last question: edit it and ask again. */
+  onEdit?: (text: string) => void;
   onRate: RateFn;
   onOpen: (d: OpenDoc) => void;
 }) {
   switch (message.role) {
     case "user":
-      return (
-        <div className="msg user">
-          <div className="bubble">
-            {message.mode === "search" && (
-              <span className="mode-tag">
-                <Icon name="search" size={12} /> search
-              </span>
-            )}
-            {message.text}
-          </div>
-        </div>
-      );
+      return <UserMessage text={message.text} mode={message.mode} onEdit={onEdit} />;
     case "error":
       return (
         <div className="msg assistant">
@@ -524,6 +571,84 @@ function MessageView({
         </div>
       );
   }
+}
+
+function UserMessage({ text, mode, onEdit }: { text: string; mode: Mode; onEdit?: (text: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(text);
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!editing || !el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [editing, draft]);
+
+  function start() {
+    setDraft(text);
+    setEditing(true);
+    window.setTimeout(() => {
+      const el = ref.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    });
+  }
+
+  function submit() {
+    const q = draft.trim();
+    if (!q || !onEdit) return;
+    setEditing(false);
+    if (q !== text.trim()) onEdit(q);
+  }
+
+  if (editing && onEdit) {
+    return (
+      <div className="msg user">
+        <div className="edit-box">
+          <textarea
+            ref={ref}
+            value={draft}
+            rows={1}
+            aria-label="Edit your question"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                submit();
+              } else if (e.key === "Escape") setEditing(false);
+            }}
+          />
+          <div className="edit-actions">
+            <button type="button" className="btn ghost small" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+            <button type="button" className="btn primary small" disabled={!draft.trim()} onClick={submit}>
+              Send
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="msg user">
+      {onEdit && (
+        <button type="button" className="action edit-q" onClick={start} title="Edit question" aria-label="Edit question">
+          <Icon name="edit" size={15} />
+        </button>
+      )}
+      <div className="bubble">
+        {mode === "search" && (
+          <span className="mode-tag">
+            <Icon name="search" size={12} /> search
+          </span>
+        )}
+        {text}
+      </div>
+    </div>
+  );
 }
 
 function AnswerView({

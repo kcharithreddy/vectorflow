@@ -15,6 +15,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -74,7 +75,7 @@ public class AuthService {
         return new AuthResult(issueToken(user), user);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResult login(String rawEmail, String password, String clientIp) {
         if (rawEmail == null || rawEmail.isBlank() || password == null) {
             throw GatewayException.unauthorized(INVALID_CREDENTIALS);
@@ -95,6 +96,8 @@ public class AuthService {
 
         User user = found.get();
         rateLimiter.resetLoginFailures(email);
+        user.setLastLoginAt(LocalDateTime.now());
+        userRepository.save(user);
         audit.event("LOGIN_SUCCESS", "email", user.getEmail(), "role", user.getRole(), "ip", clientIp);
         return new AuthResult(issueToken(user), user);
     }
@@ -123,6 +126,32 @@ public class AuthService {
         user = userRepository.save(user);
         audit.event("ROLE_CHANGE", "by", admin.getEmail(), "user", user.getEmail(), "from", previous, "to", role);
         return user;
+    }
+
+    /**
+     * Change your own password. The current password is required (and wrong guesses
+     * count towards the login lockout). Other sessions are signed out; the returned
+     * token keeps this one signed in.
+     */
+    @Transactional
+    public AuthResult changePassword(User user, String currentPassword, String newPassword, String clientIp) {
+        String email = user.getEmail().toLowerCase(Locale.ROOT);
+        rateLimiter.assertLoginAllowed(email);
+        if (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            rateLimiter.recordLoginFailure(email);
+            audit.event("PASSWORD_CHANGE_FAILURE", "email", user.getEmail(), "ip", clientIp);
+            throw GatewayException.badRequest("Your current password is not correct");
+        }
+        InputValidator.validatePassword(newPassword, user.getEmail());
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+            throw GatewayException.badRequest("Choose a password different from your current one");
+        }
+        rateLimiter.resetLoginFailures(email);
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setPasswordChangedAt(LocalDateTime.now());
+        userRepository.save(user);
+        audit.event("PASSWORD_CHANGE", "email", user.getEmail(), "ip", clientIp);
+        return new AuthResult(issueToken(user), user);
     }
 
     private String issueToken(User user) {

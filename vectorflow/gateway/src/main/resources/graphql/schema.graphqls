@@ -26,6 +26,9 @@ type Query {
 
     """Full text of a document (its chunks in order), e.g. to preview a cited source. Null if unknown."""
     documentContent(id: ID!): DocumentContent
+
+    """All accounts with activity counts (requires ADMIN)"""
+    users: [UserAccount!]!
 }
 
 # ============== Mutations ==============
@@ -63,6 +66,18 @@ type Mutation {
 
     """Rate one of your answers: 1 = helpful, -1 = not helpful, 0 = clear. Optional note (max 500 chars)."""
     rateMessage(id: ID!, rating: Int!, note: String): ChatMessage!
+
+    """Create an account (requires ADMIN). Without a password, a temporary one is generated and returned once."""
+    createUser(input: CreateUserInput!): AccountWithPassword!
+
+    """Give a user a new temporary password and sign them out everywhere (requires ADMIN)"""
+    resetUserPassword(userId: ID!): AccountWithPassword!
+
+    """Delete an account and its chats; its documents stay available (requires ADMIN)"""
+    deleteUser(userId: ID!): DeleteResponse!
+
+    """Change your own password. Signs out your other sessions; returns a fresh token for this one."""
+    changePassword(currentPassword: String!, newPassword: String!): AuthResponse!
 }
 
 # ============== Input Types ==============
@@ -86,6 +101,8 @@ input MetadataInput {
 input FilterInput {
     category: String
     tags: [String!]
+    """Only use these documents (max 20); relevance cut-offs don't apply"""
+    documentIds: [ID!]
 }
 
 input RegisterInput {
@@ -101,6 +118,14 @@ input LoginInput {
 input BulkIngestInput {
     """List of documents to ingest"""
     documents: [IngestInput!]!
+}
+
+input CreateUserInput {
+    email: String!
+    """VIEWER (default), EDITOR or ADMIN"""
+    role: String
+    """Optional; leave empty to generate a temporary password"""
+    password: String
 }
 
 input AssignRoleInput {
@@ -220,6 +245,22 @@ type BulkIngestResponse {
     failed: Int!
     """Individual results for each document"""
     results: [IngestResponse!]!
+}
+
+type UserAccount {
+    id: ID!
+    email: String!
+    role: String!
+    createdAt: String
+    lastLoginAt: String
+    documentCount: Int!
+    conversationCount: Int!
+}
+
+type AccountWithPassword {
+    user: UserAccount!
+    """Only set when the server generated the password; shown once, never stored in plain text"""
+    temporaryPassword: String
 }
 
 type AssignRoleResponse {

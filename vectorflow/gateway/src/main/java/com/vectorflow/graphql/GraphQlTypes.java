@@ -15,7 +15,11 @@ public final class GraphQlTypes {
 
     // ---- inputs ----
 
-    public record FilterInput(String category, List<String> tags) {
+    public record FilterInput(String category, List<String> tags, List<String> documentIds) {
+        public FilterInput(String category, List<String> tags) {
+            this(category, tags, null);
+        }
+
         public Map<String, Object> toMap() {
             Map<String, Object> map = new HashMap<>();
             if (category != null && !category.isBlank()) {
@@ -23,6 +27,10 @@ public final class GraphQlTypes {
             }
             if (tags != null && !tags.isEmpty()) {
                 map.put("tags", tags);
+            }
+            List<String> ids = com.vectorflow.web.AskStreamController.documentIds(documentIds);
+            if (!ids.isEmpty()) {
+                map.put("document_ids", ids);
             }
             return map.isEmpty() ? null : map;
         }
@@ -80,7 +88,7 @@ public final class GraphQlTypes {
     public record AskResponse(String answer, List<SourceOutput> sources, Double confidence, String question) {}
 
     public record UserOutput(String id, String email, String role, String createdAt) {
-        static UserOutput from(User user) {
+        public static UserOutput from(User user) {
             return new UserOutput(
                     user.getId().toString(),
                     user.getEmail(),

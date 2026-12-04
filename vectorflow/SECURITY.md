@@ -18,7 +18,8 @@ Internet ──► nginx (only public port) ──► Spring Boot gateway ──
 | **Edge (nginx)** | Per-IP request limits (10 req/s, bursts allowed) → `429`; security headers on every response; server version hidden |
 | **Browser** | `Content-Security-Policy` (self-only scripts, no framing), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`; CORS allow-list on the gateway |
 | **Authentication** | BCrypt password hashes; JWT (HS256, 24 h) with issuer check and unique id; secret must be ≥ 32 bytes; identical errors and timing for unknown emails |
-| **Brute force** | Account lockout after 10 failed logins in 15 minutes (Redis-backed, shared across instances); 10 registrations per IP per hour |
+| **Sessions** | Changing or resetting a password revokes every token issued before it; admins hand out generated temporary passwords (~75 bits, shown once, stored only as a hash) and every account change is written to the audit log |
+| **Brute force** | Account lockout after 10 failed logins (wrong current passwords count too) in 15 minutes (Redis-backed, shared across instances); 10 registrations per IP per hour |
 | **Passwords** | 8–72 characters, at least one letter and one number, common passwords rejected, must not contain the email name |
 | **Authorization** | Roles (`VIEWER` / `EDITOR` / `ADMIN`) re-read from the database on every request, so demotion is immediate; editors can only delete their own documents; admins can't remove their own admin role |
 | **Cost / abuse** | Per-user limits: 30 questions per minute, 60 uploads per hour (`Retry-After` header on `429`) |
@@ -59,7 +60,7 @@ Also:
 
 ## Known limitations
 
-- JWTs can't be revoked before they expire (roles are still re-checked on every request). Short-lived access tokens + refresh tokens would close this.
+- Signing out on one device doesn't revoke that token elsewhere; changing your password does (it revokes all earlier tokens). Roles are re-checked on every request. Short-lived access tokens + refresh tokens would allow single-session revocation.
 - No OCR: scanned PDFs are rejected rather than processed.
 - No antivirus scanning of uploads (files are only parsed for text, never stored or executed).
 

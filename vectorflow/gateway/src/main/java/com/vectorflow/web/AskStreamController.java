@@ -59,7 +59,13 @@ public class AskStreamController {
     private static final Pattern MODEL_NAME = Pattern.compile("[A-Za-z0-9._:\\-]{1,60}");
 
     public record AskStreamRequest(String question, Integer maxSources, String category, List<String> tags,
-                                   String conversationId, Boolean regenerate, String mode, String model) {
+                                   String conversationId, Boolean regenerate, String mode, String model,
+                                   List<String> documentIds, Boolean editLast) {
+        public AskStreamRequest(String question, Integer maxSources, String category, List<String> tags,
+                                String conversationId, Boolean regenerate, String mode, String model) {
+            this(question, maxSources, category, tags, conversationId, regenerate, mode, model, null, false);
+        }
+
         public AskStreamRequest(String question, Integer maxSources, String category, List<String> tags) {
             this(question, maxSources, category, tags, null, false, null, null);
         }
@@ -84,13 +90,15 @@ public class AskStreamController {
             throw GatewayException.badRequest("Request body is required");
         }
         boolean regenerate = Boolean.TRUE.equals(body.regenerate());
+        boolean editLast = !regenerate && Boolean.TRUE.equals(body.editLast());
         String question = regenerate ? null : InputValidator.requireText(body.question(), "question", 4000);
         int maxSources = InputValidator.range(body.maxSources(), 5, 1, InputValidator.MAX_SOURCES, "maxSources");
         String mode = mode(body.mode());
         String model = model(body.model());
         rateLimiter.checkAsk(user.getId().toString());
 
-        var turn = conversationService.prepareTurn(user, body.conversationId(), question, regenerate);
+        Map<String, Object> filters = filters(body);
+        var turn = conversationService.prepareTurn(user, body.conversationId(), question, regenerate, editLast);
         UUID conversationId = turn.conversation().getId();
         UUID answerId = UUID.randomUUID();
         log.info("Chat turn in {} (history={}, regenerate={}, mode={}, model={})",
@@ -106,7 +114,7 @@ public class AskStreamController {
                 "messageId", answerId.toString())));
 
         Flux<ServerSentEvent<String>> answerStream = vectorSearchService
-                .askStream(turn.question(), maxSources, filters(body), turn.history(), mode, model)
+                .askStream(turn.question(), maxSources, filters, turn.history(), mode, model)
                 .doOnNext(e -> {
                     try {
                         if ("delta".equals(e.event())) {
@@ -185,6 +193,23 @@ public class AskStreamController {
         if (body.tags() != null && !body.tags().isEmpty()) {
             filters.put("tags", body.tags());
         }
+        List<String> documentIds = documentIds(body.documentIds());
+        if (!documentIds.isEmpty()) {
+            filters.put("document_ids", documentIds);
+        }
         return filters.isEmpty() ? null : filters;
+    }
+
+    static final int MAX_SCOPED_DOCUMENTS = 20;
+
+    /** "Chat with these documents": validated, de-duplicated ids. */
+    public static List<String> documentIds(List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        if (ids.size() > MAX_SCOPED_DOCUMENTS) {
+            throw GatewayException.badRequest("At most " + MAX_SCOPED_DOCUMENTS + " documents can be selected");
+        }
+        return ids.stream().map(id -> InputValidator.uuid(id, "documentIds").toString()).distinct().toList();
     }
 }

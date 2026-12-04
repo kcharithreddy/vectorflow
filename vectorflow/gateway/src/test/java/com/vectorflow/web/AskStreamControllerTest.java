@@ -50,7 +50,7 @@ class AskStreamControllerTest {
     @Test
     void newChatEmitsConversationFirstThenRelaysAndSavesTheAnswer() {
         List<Map<String, String>> history = List.of();
-        when(conversations.prepareTurn(user, null, "What is a pod?", false))
+        when(conversations.prepareTurn(user, null, "What is a pod?", false, false))
                 .thenReturn(new ConversationService.Turn(conv, "What is a pod?", history, true));
         when(vectors.askStream(eq("What is a pod?"), eq(5), any(), eq(history), eq("auto"), isNull())).thenReturn(Flux.just(
                 sse("sources", "{\"sources\": []}"),
@@ -72,7 +72,7 @@ class AskStreamControllerTest {
 
     @Test
     void stoppedStreamSavesThePartialAnswer() {
-        when(conversations.prepareTurn(any(), any(), any(), anyBoolean()))
+        when(conversations.prepareTurn(any(), any(), any(), anyBoolean(), anyBoolean()))
                 .thenReturn(new ConversationService.Turn(conv, "q", List.of(), false));
         when(vectors.askStream(any(), anyInt(), any(), any(), any(), any())).thenReturn(Flux.concat(
                 Flux.just(sse("delta", "{\"text\": \"Partial answer\"}")), Flux.never()));
@@ -86,12 +86,33 @@ class AskStreamControllerTest {
 
     @Test
     void regenerateDoesNotRequireAQuestion() {
-        when(conversations.prepareTurn(user, conv.getId().toString(), null, true))
+        when(conversations.prepareTurn(user, conv.getId().toString(), null, true, false))
                 .thenReturn(new ConversationService.Turn(conv, "Original question", List.of(), false));
         when(vectors.askStream(any(), anyInt(), any(), any(), any(), any())).thenReturn(Flux.empty());
         controller.askStream(new AskStreamController.AskStreamRequest(null, 3, null, null, conv.getId().toString(), true))
                 .collectList().block();
         verify(vectors).askStream(eq("Original question"), eq(3), isNull(), eq(List.of()), eq("auto"), isNull());
+    }
+
+    @Test
+    void documentScopeAndEditAreForwarded() {
+        String d1 = java.util.UUID.randomUUID().toString();
+        when(conversations.prepareTurn(any(), any(), any(), anyBoolean(), anyBoolean()))
+                .thenReturn(new ConversationService.Turn(conv, "Summarize", List.of(), false));
+        when(vectors.askStream(any(), anyInt(), any(), any(), any(), any())).thenReturn(Flux.empty());
+        controller.askStream(new AskStreamController.AskStreamRequest("Summarize", 3, null, null, conv.getId().toString(),
+                false, "documents", null, List.of(d1, d1.toUpperCase()), true)).collectList().block();
+        verify(conversations).prepareTurn(user, conv.getId().toString(), "Summarize", false, true);
+        verify(vectors).askStream(eq("Summarize"), eq(3), eq(Map.of("document_ids", List.of(d1))), any(), eq("documents"), isNull());
+    }
+
+    @Test
+    void badDocumentScopeIsRejected() {
+        assertThatThrownBy(() -> controller.askStream(new AskStreamController.AskStreamRequest("q", 3, null, null, null,
+                false, null, null, List.of("not-a-uuid"), false))).isInstanceOf(GatewayException.class);
+        List<String> many = java.util.stream.IntStream.range(0, 21).mapToObj(i -> java.util.UUID.randomUUID().toString()).toList();
+        assertThatThrownBy(() -> controller.askStream(new AskStreamController.AskStreamRequest("q", 3, null, null, null,
+                false, null, null, many, false))).hasMessageContaining("At most 20");
     }
 
     @Test
@@ -121,7 +142,7 @@ class AskStreamControllerTest {
 
     @Test
     void modeAndModelArePassedThroughAndValidated() {
-        when(conversations.prepareTurn(any(), any(), any(), anyBoolean()))
+        when(conversations.prepareTurn(any(), any(), any(), anyBoolean(), anyBoolean()))
                 .thenReturn(new ConversationService.Turn(conv, "q", List.of(), true));
         when(vectors.askStream(any(), anyInt(), any(), any(), any(), any())).thenReturn(Flux.empty());
         controller.askStream(new AskStreamController.AskStreamRequest("q", 3, null, null, null, false, " General ", "gpt-4o"))

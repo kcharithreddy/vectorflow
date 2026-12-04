@@ -78,4 +78,35 @@ class AuthServiceTest {
                 .isInstanceOf(RateLimitExceededException.class);
         verify(users, never()).saveAndFlush(any());
     }
+
+    @Test
+    void loginRecordsTheTime() {
+        auth.login("alice@example.com", "blue-river-42", "ip");
+        assertThat(alice.getLastLoginAt()).isNotNull();
+        verify(users).save(alice);
+    }
+
+    @Test
+    void changePasswordNeedsTheCurrentOneAndSignsOutOtherSessions() {
+        var result = auth.changePassword(alice, "blue-river-42", "green-hill-77", "ip");
+        assertThat(result.token()).isNotBlank();
+        assertThat(encoder.matches("green-hill-77", alice.getPasswordHash())).isTrue();
+        assertThat(alice.getPasswordChangedAt()).isNotNull();
+        verify(limiter).resetLoginFailures("alice@example.com");
+    }
+
+    @Test
+    void changePasswordRejectsAWrongCurrentPasswordAndCountsIt() {
+        assertThatThrownBy(() -> auth.changePassword(alice, "wrong-guess-1", "green-hill-77", "ip"))
+                .isInstanceOf(GatewayException.class).hasMessageContaining("current password");
+        verify(limiter).recordLoginFailure("alice@example.com");
+        assertThat(encoder.matches("blue-river-42", alice.getPasswordHash())).isTrue();
+    }
+
+    @Test
+    void changePasswordRejectsWeakOrUnchangedPasswords() {
+        assertThatThrownBy(() -> auth.changePassword(alice, "blue-river-42", "short", "ip")).isInstanceOf(GatewayException.class);
+        assertThatThrownBy(() -> auth.changePassword(alice, "blue-river-42", "blue-river-42", "ip"))
+                .hasMessageContaining("different");
+    }
 }

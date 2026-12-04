@@ -9,6 +9,8 @@ interface Props {
   /** Snippet of the cited passage; the chunk containing it is highlighted and scrolled into view. */
   snippet?: string;
   onClose: () => void;
+  /** Shows an "Ask about this document" button. */
+  onAsk?: () => void;
 }
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
@@ -61,7 +63,7 @@ export function findPassage(chunks: string[], snippet?: string): number {
   return starts !== -1 ? starts : normalized.findIndex((c) => c.includes(needle));
 }
 
-export default function DocumentPreview({ documentId, title, snippet, onClose }: Props) {
+export default function DocumentPreview({ documentId, title, snippet, onClose, onAsk }: Props) {
   const [doc, setDoc] = useState<DocumentContent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hitRef = useRef<HTMLDivElement>(null);
@@ -106,9 +108,16 @@ export default function DocumentPreview({ documentId, title, snippet, onClose }:
               </p>
             )}
           </div>
-          <button type="button" className="icon-btn" aria-label="Close preview" onClick={onClose}>
-            <Icon name="close" />
-          </button>
+          <div className="preview-actions">
+            {onAsk && doc && (
+              <button type="button" className="btn primary small" onClick={onAsk}>
+                <Icon name="chat" size={15} /> Ask about this document
+              </button>
+            )}
+            <button type="button" className="icon-btn" aria-label="Close preview" onClick={onClose}>
+              <Icon name="close" />
+            </button>
+          </div>
         </div>
         <div className="preview-body">
           {error ? (

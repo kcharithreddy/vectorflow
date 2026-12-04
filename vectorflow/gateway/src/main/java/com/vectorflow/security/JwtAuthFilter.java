@@ -21,7 +21,8 @@ import java.io.IOException;
 /**
  * Authenticates requests carrying "Authorization: Bearer &lt;jwt&gt;".
  * Authorities come from the database (not the token) so role changes and
- * deleted users take effect immediately.
+ * deleted users take effect immediately, and tokens issued before a password
+ * change (or an admin reset) stop working.
  */
 @Component
 @RequiredArgsConstructor
@@ -45,6 +46,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             jwtTokenProvider.parse(jwt).ifPresent(claims -> {
                 try {
                     UserDetails userDetails = userDetailsService.loadUserByUsername(claims.getSubject());
+                    if (userDetails instanceof AccountUserDetails account && account.tokenRevoked(claims.getIssuedAt())) {
+                        log.debug("Token for {} predates a password change", claims.getSubject());
+                        return;
+                    }
                     var authentication = new UsernamePasswordAuthenticationToken(
                             userDetails, null, userDetails.getAuthorities());
                     authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
