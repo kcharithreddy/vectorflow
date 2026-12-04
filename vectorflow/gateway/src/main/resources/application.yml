@@ -93,8 +93,16 @@ app:
     search-ttl: ${SEARCH_CACHE_TTL:PT5M}
     ask-ttl: ${ASK_CACHE_TTL:PT10M}
   security:
-    # true = refuse to start with default secrets (use for anything public)
+    # true = refuse to start with default secrets or usable demo accounts (use for anything public)
     strict: ${SECURITY_STRICT:false}
+  accounts:
+    # false = lock the seeded demo accounts (admin123 / editor123) at startup
+    demo: ${DEMO_ACCOUNTS:true}
+    # false = only existing accounts can sign in (no self-service sign-up)
+    registration: ${ALLOW_REGISTRATION:true}
+    # Optional: create/update this ADMIN account at startup (password must be 8+ chars with a letter and a number)
+    admin-email: ${ADMIN_EMAIL:}
+    admin-password: ${ADMIN_PASSWORD:}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     ask-per-minute: ${RATE_LIMIT_ASK_PER_MINUTE:30}

@@ -40,7 +40,8 @@ render as rich Markdown, and cite the exact source passages they came from.
 - **Source preview**: click any cited source to open the full document with the cited passage highlighted
 - **Share a chat** by read-only link (an unguessable 256-bit token showing a snapshot; turn it off at any time)
 - **Admin usage dashboard**: questions per day, answer sources and models, satisfaction rate, most-used documents and recent 👎 notes
-- **169 automated tests** (85 Python, 84 Java) + browser end-to-end tests, CI on every push, Dependabot
+- **176 automated tests** (85 Python, 91 Java) + browser end-to-end tests, CI on every push, Dependabot
+- **One-command deployment** with HTTPS (`deploy/setup.sh`), production hardening and backups ([guide](docs/DEPLOY.md))
 - **Polished, responsive UI**: ChatGPT-style layout, light and dark themes, mobile drawer, keyboard friendly
 - **Versioned database migrations** with Flyway (existing databases upgrade in place)
 
@@ -476,6 +477,14 @@ pip install httpx
 python scripts/bulk_ingest_data.py --api-key "$INTERNAL_API_KEY"
 ```
 
+### 6. Put It Online
+
+```bash
+bash deploy/setup.sh
+```
+
+The script asks how people should reach the app (your own domain with automatic HTTPS, a free quick link from Cloudflare, or a Cloudflare Tunnel), your admin account and your OpenAI key, then generates the secrets and starts the production stack. Demo accounts are locked and only the front door is reachable. Full guide, backups and troubleshooting: **[docs/DEPLOY.md](docs/DEPLOY.md)**.
+
 ---
 
 ## 🔐 Roles
@@ -890,7 +899,8 @@ Defence in depth; full details and a production checklist in **[SECURITY.md](SEC
 - **Service-to-service**: internal API key between gateway and AI service; databases bound to localhost
 - **LLM safety**: retrieved text is treated as untrusted (prompt-injection hardening)
 - **Audit log**: logins, failures, lockouts, role changes, uploads and deletes
-- **Production mode**: `SECURITY_STRICT=true` refuses to start with default secrets
+- **Production mode**: `SECURITY_STRICT=true` refuses to start with default secrets or usable demo accounts; `deploy/setup.sh` turns it on, generates the secrets, locks the demo accounts, creates your admin and closes sign-ups unless you allow them
+- **HTTPS**: Caddy with automatic Let's Encrypt certificates and HSTS, or a Cloudflare Tunnel; real visitor IPs are passed through for rate limits
 - **Supply chain**: Dependabot updates; non-root containers; pinned images
 
 ---

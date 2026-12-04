@@ -9,6 +9,7 @@ import com.vectorflow.repository.UserRepository;
 import com.vectorflow.security.JwtTokenProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -30,11 +31,26 @@ public class AuthService {
     private final RateLimiter rateLimiter;
     private final AuditLog audit;
 
+    /** false = only admins create accounts (ALLOW_REGISTRATION=false); sign-in still works. */
+    private boolean registrationOpen = true;
+
+    @Value("${app.accounts.registration:true}")
+    public void setRegistrationOpen(boolean registrationOpen) {
+        this.registrationOpen = registrationOpen;
+    }
+
+    public boolean isRegistrationOpen() {
+        return registrationOpen;
+    }
+
     /** Lazily computed hash used to keep login timing uniform for unknown emails. */
     private volatile String dummyHash;
 
     @Transactional
     public AuthResult register(String rawEmail, String password, String clientIp) {
+        if (!registrationOpen) {
+            throw GatewayException.forbidden("Sign-ups are closed on this site. Ask an administrator for an account.");
+        }
         String email = InputValidator.normalizeEmail(rawEmail);
         InputValidator.validatePassword(password, email);
         rateLimiter.checkRegistration(clientIp);

@@ -35,22 +35,27 @@ so a cache outage never takes the API down.
 
 ## Production checklist
 
-Set these in `.env` before exposing VectorFlow to anyone else:
+The easy way: `bash deploy/setup.sh` (see [docs/DEPLOY.md](docs/DEPLOY.md)) applies all of this for you.
+It uses `docker-compose.prod.yml`, which removes every host port except the HTTPS front door
+(Caddy or a Cloudflare Tunnel) and sets:
 
 ```bash
-SECURITY_STRICT=true                       # refuse to start with default secrets
+SECURITY_STRICT=true                       # refuse to start with default secrets or usable demo accounts
 JWT_SECRET=$(openssl rand -base64 48)
 INTERNAL_API_KEY=$(openssl rand -hex 32)
-POSTGRES_PASSWORD=$(openssl rand -hex 16)
+POSTGRES_PASSWORD=$(openssl rand -hex 24)  # only for a new database
+DEMO_ACCOUNTS=false                        # locks admin123 / editor123 at startup
+ADMIN_EMAIL=you@example.com                # your own admin account
+ADMIN_PASSWORD=...                         # 8+ chars, a letter and a number
+ALLOW_REGISTRATION=false                   # unless you want open sign-ups
 GRAPHIQL_ENABLED=false
 GRAPHQL_INTROSPECTION=false
-CORS_ALLOWED_ORIGINS=https://your-domain.example
 ```
 
 Also:
-- Delete or change the seeded `admin@vectorflow.dev` / `editor@vectorflow.dev` accounts.
-- Put TLS (HTTPS) in front of nginx, e.g. a cloud load balancer or Caddy/Traefik; the gateway already sends HSTS on HTTPS.
-- Keep `OPENAI_API_KEY` in your platform's secret store, and set a monthly budget limit in the OpenAI dashboard.
+- Keep `.env` private (`setup.sh` makes it readable only by its owner) and back up with `deploy/backup.sh`.
+- Set a monthly budget limit in the OpenAI dashboard.
+- Same-site API requests don't need `CORS_ALLOWED_ORIGINS`: nginx drops the Origin header when it matches the site the visitor used. Set it only if another site must call the API.
 
 ## Known limitations
 

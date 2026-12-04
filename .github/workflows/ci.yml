@@ -66,3 +66,17 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose config --quiet
       - run: docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
+      - name: Validate the production overlay
+        env:
+          ADMIN_EMAIL: ci@example.com
+          ADMIN_PASSWORD: ci-password-1
+          JWT_SECRET: ci-jwt-secret-that-is-long-enough-0123456789
+          INTERNAL_API_KEY: ci-internal-key
+        run: |
+          for profile in caddy tunnel cloudflare; do
+            COMPOSE_PROFILES=$profile docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+          done
+          # Only the front door may publish ports in production.
+          test "$(COMPOSE_PROFILES=caddy docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json | jq '[.services | to_entries[] | select(.value.ports) | .key] | sort | join(",")' -r)" = "caddy"
+      - name: Check the deploy scripts
+        run: bash -n deploy/setup.sh && bash -n deploy/backup.sh

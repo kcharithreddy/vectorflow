@@ -1,0 +1,17 @@
+# Caddy: HTTPS for VectorFlow. Certificates come from Let's Encrypt automatically
+# and renew on their own. DOMAIN comes from .env.
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	# nginx (the frontend container) serves the app and proxies the API.
+	# Streamed answers (text/event-stream) are flushed to the browser immediately.
+	reverse_proxy frontend:80 {
+		flush_interval -1
+	}
+}

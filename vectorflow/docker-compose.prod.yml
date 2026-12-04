@@ -1,0 +1,112 @@
+# VectorFlow - production overlay (putting it online)
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# deploy/setup.sh writes the .env this needs and runs that command for you.
+# Compared with the local setup:
+#   - nothing listens on the machine except the front door you pick in COMPOSE_PROFILES:
+#       caddy       HTTPS on ports 80/443 for your domain (free Let's Encrypt certificate)
+#       tunnel      a free Cloudflare quick tunnel: a random https://....trycloudflare.com address
+#       cloudflare  a Cloudflare named tunnel for your own hostname (CLOUDFLARE_TUNNEL_TOKEN)
+#   - strict security: the services refuse to start with default secrets or demo accounts
+#   - GraphiQL and schema introspection are off
+#   - logs are rotated so they can't fill the disk
+#
+# Needs Docker Compose 2.24 or newer (for !reset).
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  qdrant:
+    ports: !reset []
+    <<: *logging
+
+  postgres:
+    ports: !reset []
+    <<: *logging
+
+  redis:
+    <<: *logging
+
+  python-service:
+    ports: !reset []
+    environment:
+      SECURITY_STRICT: "true"
+    <<: *logging
+
+  gateway:
+    ports: !reset []
+    environment:
+      SECURITY_STRICT: "true"
+      GRAPHIQL_ENABLED: "false"
+      GRAPHQL_INTROSPECTION: "false"
+      DEMO_ACCOUNTS: "false"
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
+    <<: *logging
+
+  frontend:
+    # Only reachable through Caddy or the tunnel, inside Docker's network.
+    ports: !reset []
+    <<: *logging
+
+  # --- Front door 1: your own domain with automatic HTTPS -------------------
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: vectorflow-caddy
+    restart: unless-stopped
+    profiles: ["caddy"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+    <<: *logging
+
+  # --- Front door 2: Cloudflare quick tunnel (no domain, no open ports) ------
+  # A free public https://<random-words>.trycloudflare.com address, printed in
+  #   docker compose logs tunnel
+  # The address changes whenever the tunnel restarts. Good for demos.
+  tunnel:
+    image: cloudflare/cloudflared:2024.12.2
+    container_name: vectorflow-tunnel
+    restart: unless-stopped
+    profiles: ["tunnel"]
+    command: ["tunnel", "--no-autoupdate", "--url", "http://frontend:80"]
+    depends_on:
+      - frontend
+    <<: *logging
+
+  # --- Front door 3: Cloudflare named tunnel (your own hostname, no open ports)
+  # Create a tunnel in the Cloudflare dashboard (Zero Trust > Networks > Tunnels),
+  # point its public hostname at http://frontend:80 and put the token in .env.
+  cloudflare:
+    image: cloudflare/cloudflared:2024.12.2
+    container_name: vectorflow-cloudflare
+    restart: unless-stopped
+    profiles: ["cloudflare"]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - frontend
+    <<: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

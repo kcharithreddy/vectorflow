@@ -128,6 +128,11 @@ export interface UsageStats {
   recentNegativeFeedback: { question: string | null; answer: string; note: string | null; at: string | null }[];
 }
 
+export interface PublicConfig {
+  demoAccounts: boolean;
+  registration: boolean;
+}
+
 export interface SharedConversation {
   title: string;
   sharedAt: string;
@@ -445,6 +450,16 @@ export const api = {
   },
 
   /** A shared conversation; works without signing in. */
+  /** Sign-in page settings; null if the server is unreachable or too old to say. */
+  async publicConfig(): Promise<PublicConfig | null> {
+    try {
+      const res = await fetch("/api/public/config", { headers: { Accept: "application/json" } });
+      return res.ok ? ((await res.json()) as PublicConfig) : null;
+    } catch {
+      return null;
+    }
+  },
+
   async shared(token: string): Promise<SharedConversation> {
     let res: Response;
     try {
