@@ -48,6 +48,9 @@ type Mutation {
 
     """Delete one of your conversations and its messages"""
     deleteConversation(id: ID!): DeleteResponse!
+
+    """Rate one of your answers: 1 = helpful, -1 = not helpful, 0 = clear. Optional note (max 500 chars)."""
+    rateMessage(id: ID!, rating: Int!, note: String): ChatMessage!
 }
 
 # ============== Input Types ==============
@@ -248,6 +251,9 @@ type ChatMessage {
     answerType: String
     """The model that produced the answer"""
     model: String
+    """Your rating: 1 (helpful), -1 (not helpful) or null"""
+    feedback: Int
+    feedbackNote: String
     createdAt: String!
 }
 

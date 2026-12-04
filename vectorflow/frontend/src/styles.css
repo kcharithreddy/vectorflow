@@ -297,7 +297,12 @@ button.cite:hover { background: var(--primary); color: #fff; }
 .answer { white-space: normal; }
 
 /* ---------- answer actions, stop ---------- */
-.answer-actions { display: flex; gap: 6px; margin-top: 10px; }
+.answer-actions { display: flex; gap: 6px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
+.action.thumb { padding: 3px 8px; filter: grayscale(1); opacity: 0.7; }
+.action.thumb:hover, .action.thumb.on { filter: none; opacity: 1; }
+.action.thumb.on { border-color: var(--primary); background: var(--primary-soft); }
+.feedback-note { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.feedback-note input { flex: 1; padding: 6px 10px; font-size: 0.85rem; }
 .action { border: 1px solid var(--border); background: transparent; border-radius: 8px; padding: 3px 10px; font-size: 0.8rem; color: var(--muted); cursor: pointer; }
 .action:hover { color: var(--text); border-color: var(--text); }
 .btn.stop { background: var(--surface-2); border-color: var(--border); }

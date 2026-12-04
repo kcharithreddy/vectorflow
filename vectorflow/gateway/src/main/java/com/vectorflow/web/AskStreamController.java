@@ -92,6 +92,7 @@ public class AskStreamController {
 
         var turn = conversationService.prepareTurn(user, body.conversationId(), question, regenerate);
         UUID conversationId = turn.conversation().getId();
+        UUID answerId = UUID.randomUUID();
         log.info("Chat turn in {} (history={}, regenerate={}, mode={}, model={})",
                 conversationId, turn.history().size(), regenerate, mode, model == null ? "default" : model);
 
@@ -101,7 +102,8 @@ public class AskStreamController {
         Flux<ServerSentEvent<String>> header = Flux.just(event("conversation", Map.of(
                 "id", conversationId.toString(),
                 "title", turn.conversation().getTitle(),
-                "created", turn.created())));
+                "created", turn.created(),
+                "messageId", answerId.toString())));
 
         Flux<ServerSentEvent<String>> answerStream = vectorSearchService
                 .askStream(turn.question(), maxSources, filters(body), turn.history(), mode, model)
@@ -117,12 +119,12 @@ public class AskStreamController {
                     }
                 })
                 // Persist when the stream ends for any reason (completed, error, or client pressed Stop).
-                .doFinally(signal -> Schedulers.boundedElastic().schedule(() -> save(conversationId, answer, done.get())));
+                .doFinally(signal -> Schedulers.boundedElastic().schedule(() -> save(answerId, conversationId, answer, done.get())));
 
         return header.concatWith(answerStream);
     }
 
-    private void save(UUID conversationId, StringBuilder answer, JsonNode done) {
+    private void save(UUID answerId, UUID conversationId, StringBuilder answer, JsonNode done) {
         try {
             List<Map<String, Object>> sources = null;
             Double confidence = null;
@@ -134,7 +136,7 @@ public class AskStreamController {
                 answerType = text(done, "answer_type");
                 model = text(done, "model");
             }
-            conversationService.saveAnswer(conversationId, answer.toString(), sources, confidence, answerType, model);
+            conversationService.saveAnswer(answerId, conversationId, answer.toString(), sources, confidence, answerType, model);
         } catch (Exception e) {
             log.error("Failed to save answer for conversation {}", conversationId, e);
         }

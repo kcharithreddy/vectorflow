@@ -93,6 +93,8 @@ export interface ChatMessageItem {
   confidence: number | null;
   answerType: AnswerType | null;
   model: string | null;
+  feedback: number | null;
+  feedbackNote: string | null;
   createdAt: string;
 }
 
@@ -100,6 +102,8 @@ export interface ConversationEvent {
   id: string;
   title: string;
   created: boolean;
+  /** Id the streamed answer will be saved under (used to rate it). */
+  messageId?: string;
 }
 
 export interface Filters {
@@ -365,6 +369,15 @@ export const api = {
     return result;
   },
 
+  /** Rate an answer: 1 helpful, -1 not helpful, 0 clear. */
+  async rateMessage(id: string, rating: 1 | -1 | 0, note?: string) {
+    const d = await gql<{ rateMessage: { id: string; feedback: number | null } }>(
+      `mutation($id:ID!,$r:Int!,$n:String){ rateMessage(id:$id, rating:$r, note:$n){ id feedback } }`,
+      { id, r: rating, n: note ?? null },
+    );
+    return d.rateMessage;
+  },
+
   /** Models and answer modes the server allows. */
   async chatOptions(): Promise<ChatOptions> {
     const token = getToken();
@@ -391,7 +404,7 @@ export const api = {
   async conversationMessages(id: string) {
     const d = await gql<{ conversation: (Conversation & { messages: ChatMessageItem[] }) | null }>(
       `query($id:ID!){ conversation(id:$id){ id title createdAt updatedAt
-         messages{ id role content confidence answerType model createdAt sources{ documentId title snippet relevance } } } }`,
+         messages{ id role content confidence answerType model feedback feedbackNote createdAt sources{ documentId title snippet relevance } } } }`,
       { id },
     );
     return d.conversation;

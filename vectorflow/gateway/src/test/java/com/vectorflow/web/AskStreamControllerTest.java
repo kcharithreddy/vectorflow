@@ -64,7 +64,8 @@ class AskStreamControllerTest {
         assertThat(events).extracting(ServerSentEvent::event).containsExactly("conversation", "sources", "delta", "delta", "done");
         assertThat(events.get(0).data()).contains(conv.getId().toString()).contains("\"created\":true");
         verify(vectors).askStream(eq("What is a pod?"), eq(5), eq(Map.of("category", "devops", "tags", List.of("k8s"))), eq(history), eq("auto"), isNull());
-        verify(conversations, timeout(2000)).saveAnswer(eq(conv.getId()), eq("A pod runs containers [1]."),
+        String messageId = events.get(0).data().replaceAll(".*\"messageId\":\"([^\"]+)\".*", "$1");
+        verify(conversations, timeout(2000)).saveAnswer(eq(java.util.UUID.fromString(messageId)), eq(conv.getId()), eq("A pod runs containers [1]."),
                 argThat(s -> s != null && s.size() == 1 && "K8s".equals(s.get(0).get("title"))), eq(0.9),
                 eq("documents"), eq("gpt-4o-mini"));
     }
@@ -80,7 +81,7 @@ class AskStreamControllerTest {
         controller.askStream(new AskStreamController.AskStreamRequest("q", 3, null, null, conv.getId().toString(), false))
                 .take(2).blockLast();
 
-        verify(conversations, timeout(2000)).saveAnswer(conv.getId(), "Partial answer", null, null, null, null);
+        verify(conversations, timeout(2000)).saveAnswer(any(), eq(conv.getId()), eq("Partial answer"), isNull(), isNull(), isNull(), isNull());
     }
 
     @Test

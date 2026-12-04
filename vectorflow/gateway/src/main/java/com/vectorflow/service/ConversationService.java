@@ -83,12 +83,19 @@ public class ConversationService {
     @Transactional
     public void saveAnswer(UUID conversationId, String content, List<Map<String, Object>> sources, Double confidence,
                            String answerType, String model) {
+        saveAnswer(UUID.randomUUID(), conversationId, content, sources, confidence, answerType, model);
+    }
+
+    /** @param messageId id for the answer, announced to the client up front so it can rate the answer */
+    @Transactional
+    public void saveAnswer(UUID messageId, UUID conversationId, String content, List<Map<String, Object>> sources,
+                           Double confidence, String answerType, String model) {
         if (content == null || content.isBlank()) {
             return;
         }
         conversations.findById(conversationId).ifPresent(conv -> {
             messages.save(ChatMessage.builder()
-                    .id(UUID.randomUUID()).conversation(conv).role(ChatMessage.ASSISTANT)
+                    .id(messageId).conversation(conv).role(ChatMessage.ASSISTANT)
                     .content(content.strip()).sources(sources).confidence(confidence)
                     .answerType(answerType).model(model).build());
             touch(conv);
@@ -103,6 +110,34 @@ public class ConversationService {
     @Transactional(readOnly = true)
     public List<ChatMessage> messages(Conversation conversation) {
         return messages.findByConversationOrderByCreatedAtAsc(conversation);
+    }
+
+    static final int MAX_FEEDBACK_NOTE = 500;
+
+    /**
+     * Thumbs up (1), thumbs down (-1) or clear (0) one of the user's own assistant answers,
+     * with an optional note ("what was wrong?").
+     */
+    @Transactional
+    public ChatMessage rate(User user, String messageId, int rating, String note) {
+        if (rating < -1 || rating > 1) {
+            throw GatewayException.badRequest("rating must be 1 (helpful), -1 (not helpful) or 0 (clear)");
+        }
+        UUID id = InputValidator.uuid(messageId, "id");
+        ChatMessage message = messages.findById(id)
+                .filter(m -> m.getConversation().getUser().getId().equals(user.getId()))
+                .orElseThrow(() -> GatewayException.notFound("Message not found"));
+        if (!ChatMessage.ASSISTANT.equals(message.getRole())) {
+            throw GatewayException.badRequest("Only answers can be rated");
+        }
+        String cleanNote = note == null || note.isBlank() || rating == 0 ? null : note.strip();
+        if (cleanNote != null && cleanNote.length() > MAX_FEEDBACK_NOTE) {
+            throw GatewayException.badRequest("note must be at most " + MAX_FEEDBACK_NOTE + " characters");
+        }
+        message.setFeedback(rating == 0 ? null : (short) rating);
+        message.setFeedbackNote(cleanNote);
+        message.setFeedbackAt(rating == 0 ? null : LocalDateTime.now());
+        return messages.save(message);
     }
 
     @Transactional

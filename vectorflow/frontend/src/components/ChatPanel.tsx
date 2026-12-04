@@ -6,7 +6,7 @@ type Mode = "ask" | "search";
 
 type Message =
   | { id: number; role: "user"; text: string; mode: Mode }
-  | { id: number; role: "answer"; result: AskResult; streaming?: boolean; stopped?: boolean }
+  | { id: number; role: "answer"; result: AskResult; streaming?: boolean; stopped?: boolean; messageId?: string; feedback?: number | null }
   | { id: number; role: "results"; hits: SearchHit[]; query: string }
   | { id: number; role: "error"; text: string };
 
@@ -120,6 +120,8 @@ export default function ChatPanel({ canEdit, conversationId, onConversation, onE
                   id: nextId++,
                   role: "answer",
                   result: { answer: m.content, confidence: m.confidence ?? 0, sources: m.sources, answerType: m.answerType, model: m.model },
+                  messageId: m.id,
+                  feedback: m.feedback,
                 },
           ),
         );
@@ -161,6 +163,7 @@ export default function ChatPanel({ canEdit, conversationId, onConversation, onE
         model: options ? model : null,
         onConversation: (c) => {
           shownConversation.current = c.id;
+          if (c.messageId) update(() => ({ messageId: c.messageId }));
           onConversation(c);
         },
       });
@@ -213,6 +216,24 @@ export default function ChatPanel({ canEdit, conversationId, onConversation, onE
       setMessages((m) => [...m, { id: nextId++, role: "error", text: onError(err) }]);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function rate(id: number, messageId: string, rating: 1 | -1 | 0, note?: string) {
+    const set = (feedback: number | null) =>
+      setMessages((m) => m.map((msg) => (msg.id === id && msg.role === "answer" ? { ...msg, feedback } : msg)));
+    set(rating || null);
+    try {
+      try {
+        await api.rateMessage(messageId, rating, note);
+      } catch {
+        // The answer is saved just after the stream ends; retry once if we were faster.
+        await new Promise((r) => setTimeout(r, 800));
+        await api.rateMessage(messageId, rating, note);
+      }
+    } catch (err) {
+      set(null);
+      onError(err);
     }
   }
 
@@ -270,6 +291,7 @@ export default function ChatPanel({ canEdit, conversationId, onConversation, onE
               message={m}
               canRegenerate={m.id === lastAnswerId && !busy && !!shownConversation.current}
               onRegenerate={regenerate}
+              onRate={rate}
             />
           ))
         )}
@@ -344,7 +366,19 @@ export default function ChatPanel({ canEdit, conversationId, onConversation, onE
   );
 }
 
-function MessageView({ message, canRegenerate, onRegenerate }: { message: Message; canRegenerate: boolean; onRegenerate: () => void }) {
+type RateFn = (id: number, messageId: string, rating: 1 | -1 | 0, note?: string) => void;
+
+function MessageView({
+  message,
+  canRegenerate,
+  onRegenerate,
+  onRate,
+}: {
+  message: Message;
+  canRegenerate: boolean;
+  onRegenerate: () => void;
+  onRate: RateFn;
+}) {
   switch (message.role) {
     case "user":
       return (
@@ -370,6 +404,8 @@ function MessageView({ message, canRegenerate, onRegenerate }: { message: Messag
           stopped={!!message.stopped}
           canRegenerate={canRegenerate}
           onRegenerate={onRegenerate}
+          feedback={message.feedback ?? null}
+          onRate={message.messageId ? (rating, note) => onRate(message.id, message.messageId!, rating, note) : undefined}
         />
       );
     case "results":
@@ -410,6 +446,8 @@ function AnswerView({
   stopped,
   canRegenerate,
   onRegenerate,
+  feedback,
+  onRate,
 }: {
   id: number;
   result: AskResult;
@@ -417,8 +455,33 @@ function AnswerView({
   stopped: boolean;
   canRegenerate: boolean;
   onRegenerate: () => void;
+  feedback: number | null;
+  onRate?: (rating: 1 | -1 | 0, note?: string) => void;
 }) {
   const [highlight, setHighlight] = useState<number | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState("");
+  const [thanked, setThanked] = useState(false);
+
+  function thumb(rating: 1 | -1) {
+    if (!onRate) return;
+    if (feedback === rating) {
+      onRate(0);
+      setAsking(false);
+      setThanked(false);
+      return;
+    }
+    onRate(rating);
+    setThanked(rating === 1);
+    setAsking(rating === -1);
+  }
+
+  function sendNote() {
+    if (onRate && note.trim()) onRate(-1, note.trim());
+    setAsking(false);
+    setNote("");
+    setThanked(true);
+  }
   const [copied, setCopied] = useState(false);
   const sourceId = (n: number) => `src-${id}-${n}`;
 
@@ -492,6 +555,50 @@ function AnswerView({
                 ↻ Regenerate
               </button>
             )}
+            {onRate && (
+              <>
+                <button
+                  type="button"
+                  className={`action thumb ${feedback === 1 ? "on" : ""}`}
+                  aria-label="Helpful"
+                  aria-pressed={feedback === 1}
+                  title="Helpful"
+                  onClick={() => thumb(1)}
+                >
+                  👍
+                </button>
+                <button
+                  type="button"
+                  className={`action thumb ${feedback === -1 ? "on" : ""}`}
+                  aria-label="Not helpful"
+                  aria-pressed={feedback === -1}
+                  title="Not helpful"
+                  onClick={() => thumb(-1)}
+                >
+                  👎
+                </button>
+              </>
+            )}
+            {thanked && <span className="muted small">Thanks for the feedback</span>}
+          </div>
+        )}
+        {asking && (
+          <div className="feedback-note">
+            <input
+              value={note}
+              maxLength={500}
+              onChange={(e) => setNote(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && sendNote()}
+              placeholder="What was wrong? (optional)"
+              aria-label="What was wrong"
+              autoFocus
+            />
+            <button type="button" className="btn small" onClick={sendNote} disabled={!note.trim()}>
+              Send
+            </button>
+            <button type="button" className="link small" onClick={() => setAsking(false)}>
+              Skip
+            </button>
           </div>
         )}
       </div>

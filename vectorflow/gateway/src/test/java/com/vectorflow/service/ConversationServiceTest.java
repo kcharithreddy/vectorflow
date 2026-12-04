@@ -102,6 +102,37 @@ class ConversationServiceTest {
         assertThat(saved.getValue().getModel()).isEqualTo("gpt-4o");
     }
 
+    private ChatMessage answerOf(User owner) {
+        Conversation c = Conversation.builder().id(UUID.randomUUID()).user(owner).title("t").build();
+        ChatMessage m = ChatMessage.builder().id(UUID.randomUUID()).conversation(c).role(ChatMessage.ASSISTANT).content("a").build();
+        when(messages.findById(m.getId())).thenReturn(java.util.Optional.of(m));
+        return m;
+    }
+
+    @Test
+    void usersCanRateTheirOwnAnswers() {
+        ChatMessage m = answerOf(alice);
+        service.rate(alice, m.getId().toString(), -1, "  Wrong number of days  ");
+        assertThat(m.getFeedback()).isEqualTo((short) -1);
+        assertThat(m.getFeedbackNote()).isEqualTo("Wrong number of days");
+        assertThat(m.getFeedbackAt()).isNotNull();
+        service.rate(alice, m.getId().toString(), 0, "ignored");
+        assertThat(m.getFeedback()).isNull();
+        assertThat(m.getFeedbackNote()).isNull();
+    }
+
+    @Test
+    void ratingIsPrivateAndValidated() {
+        User other = User.builder().id(UUID.randomUUID()).email("o@x.io").build();
+        ChatMessage theirs = answerOf(other);
+        assertThatThrownBy(() -> service.rate(alice, theirs.getId().toString(), 1, null)).hasMessageContaining("not found");
+        ChatMessage mine = answerOf(alice);
+        assertThatThrownBy(() -> service.rate(alice, mine.getId().toString(), 2, null)).hasMessageContaining("rating must be");
+        assertThatThrownBy(() -> service.rate(alice, mine.getId().toString(), -1, "x".repeat(501))).hasMessageContaining("at most 500");
+        mine.setRole(ChatMessage.USER);
+        assertThatThrownBy(() -> service.rate(alice, mine.getId().toString(), 1, null)).hasMessageContaining("Only answers");
+    }
+
     @Test
     void blankAnswersAreNotSaved() {
         service.saveAnswer(conv.getId(), "   ", null, null);

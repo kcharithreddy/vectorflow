@@ -57,6 +57,15 @@ public class ChatMessage implements Persistable<UUID> {
     @Column(length = 60)
     private String model;
 
+    /** 1 = thumbs up, -1 = thumbs down, null = no feedback */
+    private Short feedback;
+
+    @Column(name = "feedback_note", length = 500)
+    private String feedbackNote;
+
+    @Column(name = "feedback_at")
+    private LocalDateTime feedbackAt;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 

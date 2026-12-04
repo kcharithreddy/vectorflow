@@ -34,12 +34,15 @@ public class ConversationResolver {
     }
 
     public record ChatMessageOutput(String id, String role, String content, List<SourceOutput> sources,
-                                    Double confidence, String answerType, String model, String createdAt) {
+                                    Double confidence, String answerType, String model, Integer feedback,
+                                    String feedbackNote, String createdAt) {
         static ChatMessageOutput from(ChatMessage m) {
             List<SourceOutput> sources = m.getSources() == null ? List.of() : m.getSources().stream()
                     .map(ChatMessageOutput::source).toList();
             return new ChatMessageOutput(m.getId().toString(), m.getRole(), m.getContent(), sources,
-                    m.getConfidence(), m.getAnswerType(), m.getModel(), m.getCreatedAt().toString());
+                    m.getConfidence(), m.getAnswerType(), m.getModel(),
+                    m.getFeedback() == null ? null : m.getFeedback().intValue(), m.getFeedbackNote(),
+                    m.getCreatedAt().toString());
         }
 
         private static SourceOutput source(Map<String, Object> s) {
@@ -76,6 +79,12 @@ public class ConversationResolver {
     public ConversationOutput renameConversation(@Argument String id, @Argument String title) {
         User user = authGuard.requireAuth();
         return ConversationOutput.from(conversationService.rename(user, id, title));
+    }
+
+    @MutationMapping
+    public ChatMessageOutput rateMessage(@Argument String id, @Argument Integer rating, @Argument String note) {
+        User user = authGuard.requireAuth();
+        return ChatMessageOutput.from(conversationService.rate(user, id, rating == null ? 0 : rating, note));
     }
 
     @MutationMapping
