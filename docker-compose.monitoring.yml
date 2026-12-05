@@ -1,0 +1,87 @@
+# VectorFlow - monitoring overlay: metrics, dashboards and distributed traces.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+#
+# (With the production setup, add it to COMPOSE_FILE in .env:
+#  COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.monitoring.yml)
+#
+#   Grafana     http://127.0.0.1:3001   dashboards (VectorFlow overview opens first)
+#   Prometheus  http://127.0.0.1:9090   raw metrics and alert rules (Alerts tab)
+#   Jaeger      http://127.0.0.1:16686  traces: one question through gateway -> AI service -> OpenAI/Qdrant
+#
+# The UIs listen on this machine only. On a server, reach them through an SSH tunnel:
+#   ssh -L 3001:127.0.0.1:3001 -L 16686:127.0.0.1:16686 you@your-server
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  # Send spans to Jaeger (without this overlay, trace ids are only logged).
+  gateway:
+    environment:
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-1.0}
+
+  python-service:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: vectorflow-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - gateway
+      - python-service
+    <<: *logging
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: vectorflow-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"          # read-only viewing without signing in
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/vectorflow-overview.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - jaeger
+    <<: *logging
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    container_name: vectorflow-jaeger
+    restart: unless-stopped
+    command: ["--memory.max-traces=20000"]   # in memory: recent traces only, gone after a restart
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:16686:16686"
+    <<: *logging
+
+volumes:
+  prometheus_data:
+  grafana_data:

@@ -3,12 +3,15 @@
 import logging
 import math
 import re
+import time
 from functools import lru_cache
 from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
 import openai
 from openai import AsyncOpenAI
+from opentelemetry import trace
 
+import observability as obs
 from config import Settings, get_settings
 from services.embedding_service import EmbeddingService, get_embedding_service
 from services.qdrant_service import QdrantService, get_qdrant_service
@@ -97,17 +100,27 @@ If the message is already standalone, return it unchanged. Return only the query
         filters: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         """Embed the question and fetch the most relevant chunks (hybrid search)."""
+        with obs.tracer.start_as_current_span("rag.retrieve") as span, obs.timed(obs.RETRIEVAL_DURATION):
+            span.set_attribute("rag.max_sources", max_sources)
+            span.set_attribute("rag.scoped", bool(filters and filters.get("document_ids")))
+            results = await self._retrieve(question, max_sources, filters)
+            span.set_attribute("rag.results", len(results))
+            return results
+
+    async def _retrieve(self, question: str, max_sources: int, filters: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
         query_embedding = await self.embedding_service.generate_embedding_async(question)
         # Chatting with specific documents: always use their best passages, even for
         # questions like "summarize this" that resemble no passage in particular.
         scoped = bool(filters and filters.get("document_ids"))
-        return await self.qdrant_service.search_async(
+        results = await self.qdrant_service.search_async(
             query_embedding=query_embedding,
             limit=max_sources,
             filters=filters,
             min_score=None if scoped else (self.min_relevance or None),
             query_text=question,
         )
+        obs.RETRIEVED_CHUNKS.observe(len(results))
+        return results
 
     async def standalone_question(self, question: str, history: Optional[List[Dict[str, str]]]) -> str:
         """Turn a follow-up ("how long can I keep them?") into a self-contained search query.
@@ -119,15 +132,16 @@ If the message is already standalone, return it unchanged. Return only the query
             return question
         transcript = "\n".join(f"{m['role']}: {m['content'][:1000]}" for m in history[-self.HISTORY_TURNS:])
         try:
-            response = await self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": self.REWRITE_PROMPT},
-                    {"role": "user", "content": f"Conversation:\n{transcript}\n\nLatest message: {question}"},
-                ],
-                temperature=0,
-                max_tokens=120,
-            )
+            with obs.tracer.start_as_current_span("rag.rewrite_question"):
+                response = await self._call("rewrite", self.model, lambda: self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[
+                        {"role": "system", "content": self.REWRITE_PROMPT},
+                        {"role": "user", "content": f"Conversation:\n{transcript}\n\nLatest message: {question}"},
+                    ],
+                    temperature=0,
+                    max_tokens=120,
+                ))
             rewritten = (response.choices[0].message.content or "").strip().strip('"')
             if rewritten:
                 logger.info("Rewrote follow-up %r -> %r", question, rewritten)
@@ -178,8 +192,27 @@ If the message is already standalone, return it unchanged. Return only the query
             "max_tokens": self.general_max_tokens if effective_mode != "documents" else self.max_tokens,
         }
 
+    @staticmethod
+    async def _call(purpose: str, model: str, make_call):
+        """Run a non-streaming chat call, counting it, timing it and its tokens."""
+        start = time.perf_counter()
+        try:
+            response = await make_call()
+        except Exception:
+            obs.LLM_REQUESTS.labels(model, purpose, "error").inc()
+            raise
+        obs.LLM_DURATION.labels(model, purpose).observe(time.perf_counter() - start)
+        obs.LLM_REQUESTS.labels(model, purpose, "ok").inc()
+        obs.record_usage(model, getattr(response, "usage", None))
+        return response
+
     async def _create(self, request: Dict[str, Any]):
         """Call the chat model, asking for logprobs when the model supports them."""
+        if not request.get("stream"):
+            return await self._call("answer", request["model"], lambda: self._create_raw(request))
+        return await self._create_raw(request)  # streams are measured by ask_stream_async
+
+    async def _create_raw(self, request: Dict[str, Any]):
         model = request["model"]
         if model not in self._logprobs_unsupported:
             try:
@@ -262,20 +295,46 @@ If the message is already standalone, return it unchanged. Return only the query
         if results:
             yield {"event": "sources", "data": {"sources": self.build_sources(results)}}
 
-        stream = await self._create({**self._request(model, messages, effective), "stream": True})
-        parts: List[str] = []
-        logprobs: List[float] = []
-        async for chunk in stream:
-            if not chunk.choices:
-                continue
-            choice = chunk.choices[0]
-            text = getattr(choice.delta, "content", None)
-            if text:
-                parts.append(text)
-                yield {"event": "delta", "data": {"text": text}}
-            lp = getattr(choice, "logprobs", None)
-            if lp is not None and getattr(lp, "content", None):
-                logprobs.extend(t.logprob for t in lp.content)
+        # A span object rather than a context manager: this generator yields between
+        # tokens, and a context manager would be detached in a different context.
+        span = obs.tracer.start_span("rag.generate", attributes={"llm.model": model, "rag.mode": effective})
+        start = time.perf_counter()
+        first_token = None
+        outcome = "error"
+        try:
+            with trace.use_span(span, end_on_exit=False):  # the OpenAI call becomes a child span
+                stream = await self._create({**self._request(model, messages, effective), "stream": True,
+                                             "stream_options": {"include_usage": True}})
+            parts: List[str] = []
+            logprobs: List[float] = []
+            async for chunk in stream:
+                obs.record_usage(model, getattr(chunk, "usage", None))
+                if not chunk.choices:
+                    continue
+                choice = chunk.choices[0]
+                text = getattr(choice.delta, "content", None)
+                if text:
+                    if first_token is None:
+                        first_token = time.perf_counter() - start
+                        obs.LLM_FIRST_TOKEN.labels(model).observe(first_token)
+                    parts.append(text)
+                    yield {"event": "delta", "data": {"text": text}}
+                lp = getattr(choice, "logprobs", None)
+                if lp is not None and getattr(lp, "content", None):
+                    logprobs.extend(t.logprob for t in lp.content)
+            outcome = "ok"
+        except GeneratorExit:
+            outcome = "cancelled"  # the client stopped reading (Stop button)
+            raise
+        finally:
+            elapsed = time.perf_counter() - start
+            obs.LLM_REQUESTS.labels(model, "answer_stream", outcome).inc()
+            if outcome == "ok":
+                obs.LLM_DURATION.labels(model, "answer_stream").observe(elapsed)
+            span.set_attribute("llm.outcome", outcome)
+            if first_token is not None:
+                span.set_attribute("llm.first_token_ms", round(first_token * 1000))
+            span.end()
 
         answer = "".join(parts).strip()
         confidence = self.confidence_from_logprobs(logprobs, answer)

@@ -1,6 +1,7 @@
 package com.vectorflow.web;
 
 import com.vectorflow.exception.GatewayException;
+import com.vectorflow.metrics.ChatMetrics;
 import com.vectorflow.model.Conversation;
 import com.vectorflow.model.Role;
 import com.vectorflow.model.User;
@@ -8,6 +9,7 @@ import com.vectorflow.ratelimit.RateLimiter;
 import com.vectorflow.security.GraphQlAuthGuard;
 import com.vectorflow.service.ConversationService;
 import com.vectorflow.service.VectorSearchService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.codec.ServerSentEvent;
@@ -30,6 +32,7 @@ class AskStreamControllerTest {
     private RateLimiter limiter;
     private ConversationService conversations;
     private AskStreamController controller;
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final User user = User.builder().id(UUID.randomUUID()).email("u@x.io").role(Role.VIEWER).build();
     private final Conversation conv = Conversation.builder().id(UUID.randomUUID()).title("What is a pod?").build();
 
@@ -39,7 +42,7 @@ class AskStreamControllerTest {
         vectors = mock(VectorSearchService.class);
         limiter = mock(RateLimiter.class);
         conversations = mock(ConversationService.class);
-        controller = new AskStreamController(guard, vectors, limiter, conversations);
+        controller = new AskStreamController(guard, vectors, limiter, conversations, new ChatMetrics(registry));
         when(guard.requireAuth()).thenReturn(user);
     }
 
@@ -68,6 +71,11 @@ class AskStreamControllerTest {
         verify(conversations, timeout(2000)).saveAnswer(eq(java.util.UUID.fromString(messageId)), eq(conv.getId()), eq("A pod runs containers [1]."),
                 argThat(s -> s != null && s.size() == 1 && "K8s".equals(s.get(0).get("title"))), eq(0.9),
                 eq("documents"), eq("gpt-4o-mini"));
+
+        var answers = registry.get("vectorflow.answers").tags("mode", "auto", "answer_type", "documents", "model", "gpt-4o-mini", "outcome", "completed").counter();
+        assertThat(answers.count()).isEqualTo(1);
+        assertThat(registry.get("vectorflow.answer.duration").timer().count()).isEqualTo(1);
+        assertThat(registry.get("vectorflow.answer.first_token").timer().count()).isEqualTo(1);
     }
 
     @Test
@@ -82,6 +90,20 @@ class AskStreamControllerTest {
                 .take(2).blockLast();
 
         verify(conversations, timeout(2000)).saveAnswer(any(), eq(conv.getId()), eq("Partial answer"), isNull(), isNull(), isNull(), isNull());
+        assertThat(registry.get("vectorflow.answers").tags("outcome", "stopped", "answer_type", "none").counter().count()).isEqualTo(1);
+        assertThat(registry.find("vectorflow.answer.duration").timer()).isNull();  // only completed answers are timed
+    }
+
+    @Test
+    void aFailedAnswerIsCountedAsAnError() {
+        when(conversations.prepareTurn(any(), any(), any(), anyBoolean(), anyBoolean()))
+                .thenReturn(new ConversationService.Turn(conv, "q", List.of(), false));
+        when(vectors.askStream(any(), anyInt(), any(), any(), any(), any())).thenReturn(Flux.just(
+                sse("error", "{\"message\": \"The AI service is unavailable\"}")));
+        controller.askStream(new AskStreamController.AskStreamRequest("q", 3, null, null, null, false, "general", null))
+                .collectList().block();
+        assertThat(registry.get("vectorflow.answers").tags("mode", "general", "outcome", "error", "model", "default").counter().count()).isEqualTo(1);
+        assertThat(registry.find("vectorflow.answer.first_token").timer()).isNull();
     }
 
     @Test

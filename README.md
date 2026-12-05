@@ -13,7 +13,7 @@ render as rich Markdown, and cite the exact source passages they came from.
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776ab)
 ![React 18](https://img.shields.io/badge/React-18-61dafb)
 ![Qdrant](https://img.shields.io/badge/Vector%20DB-Qdrant-dc244c)
-![Tests](https://img.shields.io/badge/tests-198%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-217%20passing-brightgreen)
 
 <img src="docs/images/demo.gif" alt="VectorFlow demo: a conversation with streamed, cited answers, a follow-up question and a formatted Markdown answer" width="860">
 
@@ -44,9 +44,10 @@ The **Spring Boot gateway** is the system's backbone: every request from the bro
 | **Data** | Spring Data JPA on PostgreSQL with versioned Flyway migrations: users, documents, conversations, messages, feedback |
 | **Performance** | Redis for caching and per-user rate limits; non-blocking calls to the AI service with WebClient |
 | **Product features** | Conversations and history, document upload (PDF/DOCX/text with file-signature checks), sharing by link, 👍/👎 feedback, admin user management and usage analytics |
-| **Quality** | 107 JUnit 5 + Mockito tests, structured audit logging, Actuator health checks, strict production mode that refuses default secrets |
+| **Observability** | Micrometer metrics scraped by Prometheus (request latency, answer time, time to first token, feedback, audit events), OpenTelemetry tracing propagated to the AI service, trace ids in every log line and an `X-Trace-Id` response header |
+| **Quality** | 109 JUnit 5 + Mockito unit tests and 7 Testcontainers integration tests against real PostgreSQL and Redis, structured audit logging, Actuator health checks, strict production mode that refuses default secrets |
 
-Source: [`gateway`](gateway/src/main/java/com/vectorflow) (`security`, `graphql`, `service`, `web`, `admin`, `ratelimit`, `audit` packages).
+Source: [`gateway`](gateway/src/main/java/com/vectorflow) (`security`, `graphql`, `service`, `web`, `admin`, `ratelimit`, `audit`, `metrics` packages).
 
 ---
 
@@ -72,7 +73,8 @@ Source: [`gateway`](gateway/src/main/java/com/vectorflow) (`security`, `graphql`
 - **Ask about one document**: start a chat limited to a single document from the Documents tab or its preview; answers and citations come only from it
 - **Edit your last question** and get a fresh answer (the old question and answer are replaced, also in the saved history), and **search your chats** from the sidebar
 - **Team accounts**: admins add users (with a one-time temporary password), change roles, reset passwords and remove accounts on a Users page; everyone can change their password in Account settings, which signs out their other sessions
-- **198 automated tests** (91 Python, 107 Java) + browser end-to-end tests, CI on every push, Dependabot
+- **Production observability**: Prometheus metrics from both services, a provisioned Grafana dashboard, alert rules, and distributed traces in Jaeger that follow one question from the gateway through the AI service to OpenAI and Qdrant ([details](#-observability))
+- **217 automated tests** (101 Python, 109 Java unit, 7 Java integration with Testcontainers) + browser end-to-end tests, CI on every push, Dependabot
 - **One-command deployment** with HTTPS (`deploy/setup.sh`), production hardening and backups ([guide](docs/DEPLOY.md))
 - **Polished, responsive UI**: ChatGPT-style layout, light and dark themes, mobile drawer, keyboard friendly
 - **Versioned database migrations** with Flyway (existing databases upgrade in place)
@@ -132,6 +134,7 @@ VectorFlow:
 | **Relational DB** | PostgreSQL | Users, document metadata |
 | **Cache** | Redis | Search result caching |
 | **Containerization** | Docker Compose | Multi-service orchestration |
+| **Observability** | Micrometer, Prometheus, Grafana, OpenTelemetry, Jaeger | Metrics, dashboards, alerts, distributed tracing |
 | **AI/ML** | OpenAI API | text-embedding-3-small, gpt-4o-mini (configurable) |
 
 ---
@@ -712,6 +715,9 @@ vectorflow/
 ├── docker-compose.yml          # Full stack (pinned images, health checks)
 ├── frontend/                   # React + TypeScript web app (Vite build, nginx in Docker)
 ├── docker-compose.dev.yml      # Dev override: live-reload Python service
+├── docker-compose.prod.yml     # Production overlay (HTTPS front door, hardening)
+├── docker-compose.monitoring.yml # Prometheus, Grafana and Jaeger
+├── deploy/                     # setup.sh, backups, Caddy, monitoring/ (Prometheus config, alerts, Grafana dashboard)
 ├── env.sample                  # Environment variables template
 ├── test_parallel.py            # Concurrency smoke test for /api/search
 │
@@ -727,9 +733,10 @@ vectorflow/
 │       │   ├── model/          # User, Document (JPA), Role, dto/Metadata
 │       │   ├── repository/     # Spring Data JPA repositories
 │       │   ├── security/       # JWT provider + filter, GraphQlAuthGuard
+│       │   ├── metrics/        # ChatMetrics (Micrometer counters and timers)
 │       │   └── service/        # AuthService, DocumentService, PythonServiceClient, validation
 │       ├── main/resources/     # application.yml, graphql/schema.graphqls, db/migration (Flyway)
-│       └── test/java/...       # Unit tests (JUnit 5 + Mockito)
+│       └── test/java/...       # Unit tests (JUnit 5 + Mockito), it/GatewayIT (Testcontainers)
 │
 ├── python-service/             # FastAPI AI/ML service
 │   ├── Dockerfile
@@ -737,6 +744,7 @@ vectorflow/
 │   ├── main.py                 # App, startup bootstrap, health
 │   ├── config.py               # Pydantic settings
 │   ├── security.py             # Internal API key check
+│   ├── observability.py        # Prometheus metrics, OpenTelemetry tracing, trace ids in logs
 │   ├── exceptions.py           # Error types + OpenAI error translation
 │   ├── models/schemas.py       # Request/response models + validation
 │   ├── routers/                # ingest, bulk_ingest, search, ask
@@ -773,6 +781,8 @@ vectorflow/
 | `GRAPHIQL_ENABLED` | Serve the GraphiQL IDE | `true` |
 | `SEARCH_CACHE_TTL` / `ASK_CACHE_TTL` | Redis cache TTLs (ISO-8601) | `PT5M` / `PT10M` |
 | `LOG_LEVEL` | Log level for both services | `INFO` |
+| `TRACING_SAMPLING_PROBABILITY` | Share of requests traced by the gateway (0 to 1) | `1.0` |
+| `GRAFANA_ADMIN_PASSWORD` / `PROMETHEUS_RETENTION` | Monitoring overlay: Grafana admin password, metrics retention | `admin` / `30d` |
 
 Python-service tuning (`python-service/config.py`, all overridable via env): `CHUNK_SIZE` (500 tokens),
 `CHUNK_OVERLAP` (50), `EMBEDDING_BATCH_SIZE` (100), `BULK_INGEST_CONCURRENCY` (4),
@@ -815,14 +825,21 @@ mvn spring-boot:run
 # Python: unit + API tests, and QdrantService against qdrant-client's in-memory engine
 cd python-service && python -m pytest -q
 
-# Gateway: JWT, validation, caching keys, DocumentService, HTTP client error mapping
+# Gateway unit tests: JWT, validation, caching keys, services, streaming, metrics
 cd gateway && mvn test
+
+# Gateway unit + integration tests: boots the whole app against real PostgreSQL and Redis
+# containers (Testcontainers; needs Docker, skipped without it) and a stub AI service
+cd gateway && mvn verify
 
 # Web app: type-check + production build
 cd frontend && npm run build
 ```
 
-Both suites run offline (no OpenAI key, Qdrant, Postgres or Redis needed) and run in CI
+The unit suites run offline (no OpenAI key, Qdrant, Postgres or Redis needed). The integration tests
+(`GatewayIT`) check that the Flyway migrations match the JPA entities on a real database, sign-up and
+sign-in, session revocation after a password change, the Redis login lockout, a streamed answer relayed
+and saved in the history, admin views, and which Actuator endpoints are public. Everything runs in CI
 (`.github/workflows/ci.yml`).
 
 **Postman:** import `postman/VectorFlow.postman_collection.json`; the Login / Register requests store
@@ -836,6 +853,43 @@ docker compose restart gateway          # restart a service
 docker compose down                     # stop everything
 docker compose down -v                  # stop and delete all data (re-runs init-db.sql next time)
 ```
+
+---
+
+## 📈 Observability
+
+Run the monitoring overlay next to the app:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+```
+
+| UI | URL | What you get |
+|---|---|---|
+| **Grafana** | http://127.0.0.1:3001 | The *VectorFlow overview* dashboard (provisioned, opens first) |
+| **Jaeger** | http://127.0.0.1:16686 | Distributed traces, one per question |
+| **Prometheus** | http://127.0.0.1:9090 | Raw metrics and the alert rules (*Alerts* tab) |
+
+The UIs listen on loopback only; on a server, use an SSH tunnel (see [DEPLOY.md](docs/DEPLOY.md#monitoring)).
+
+**Metrics.** The gateway exposes Micrometer metrics at `/actuator/prometheus` (HTTP latency with SLO buckets,
+`vectorflow.answers` by mode, answer type, model and outcome, answer duration and time to first token,
+👍/👎 feedback, audit events such as failed logins, JVM, connection pools). The AI service exposes `/metrics`
+(per-route latency, OpenAI calls by purpose and outcome, prompt/completion tokens, embedding calls, retrieval
+time and passages retrieved, chunks ingested). The dashboard shows traffic, errors, latency percentiles,
+time to first token, token spend, answer sources and satisfaction, and
+[six alert rules](deploy/monitoring/alerts.yml) cover a service down, failing answers, slow first tokens,
+5xx errors, login-failure spikes and token-spend spikes.
+
+**Tracing.** The gateway (Micrometer Tracing + OpenTelemetry) starts a trace for each request and passes the
+W3C `traceparent` header to the AI service, which continues it (OpenTelemetry for FastAPI and httpx), so one
+trace covers the gateway, retrieval, the question rewrite and the OpenAI and Qdrant calls. Every log line in
+both services carries the trace id, and the gateway returns it as `X-Trace-Id`, so a user's bug report leads
+straight to the logs and the trace. Without the overlay, spans aren't exported but trace ids are still logged.
+
+<img src="docs/images/grafana-dashboard.png" alt="Grafana VectorFlow overview dashboard" width="860">
+
+<img src="docs/images/jaeger-trace.png" alt="Jaeger trace of one question across the gateway and the AI service" width="860">
 
 ---
 
@@ -909,6 +963,8 @@ PostgreSQL on 5432 no longer conflicts. The web app uses **3000** and the gatewa
 docker compose ps
 curl http://localhost:8000/health
 curl http://localhost:8080/actuator/health
+curl http://localhost:8080/actuator/prometheus   # gateway metrics
+curl http://localhost:8000/metrics               # AI service metrics
 ```
 
 ---

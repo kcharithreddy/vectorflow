@@ -25,6 +25,7 @@ public class ConversationResolver {
 
     private final GraphQlAuthGuard authGuard;
     private final ConversationService conversationService;
+    private final com.vectorflow.metrics.ChatMetrics metrics;
 
     public record ConversationOutput(String id, String title, String createdAt, String updatedAt,
                                      String shareToken, String sharedAt) {
@@ -86,7 +87,10 @@ public class ConversationResolver {
     @MutationMapping
     public ChatMessageOutput rateMessage(@Argument String id, @Argument Integer rating, @Argument String note) {
         User user = authGuard.requireAuth();
-        return ChatMessageOutput.from(conversationService.rate(user, id, rating == null ? 0 : rating, note));
+        int value = rating == null ? 0 : rating;
+        ChatMessageOutput rated = ChatMessageOutput.from(conversationService.rate(user, id, value, note));
+        metrics.feedback(value);
+        return rated;
     }
 
     @MutationMapping

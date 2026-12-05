@@ -106,6 +106,31 @@ git pull && docker compose up -d --build
 
 **Add people:** sign in as the admin and open **Users** (top right). *Add user* creates an account with the role you pick and shows a temporary password once; send it to them, and they can change it under their name at the bottom left (**Account settings**). The same page changes roles, resets forgotten passwords and removes accounts. With sign-ups off, this is the only way in.
 
+## Monitoring
+
+Add the monitoring overlay to `COMPOSE_FILE` in `.env` (keep what `setup.sh` wrote and append it):
+
+```
+COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.monitoring.yml
+GRAFANA_ADMIN_PASSWORD=choose-a-strong-one
+```
+
+Then start it:
+
+```bash
+docker compose up -d
+```
+
+Prometheus, Grafana and Jaeger listen only on the server itself, never on the internet. Open them from your laptop through an SSH tunnel:
+
+```bash
+ssh -L 3001:127.0.0.1:3001 -L 16686:127.0.0.1:16686 -L 9090:127.0.0.1:9090 you@your-server
+```
+
+While the tunnel is open: Grafana at http://127.0.0.1:3001 (the *VectorFlow overview* dashboard opens first; sign in as `admin` to edit), Jaeger at http://127.0.0.1:16686 and Prometheus at http://127.0.0.1:9090 (alert rules under *Alerts*). On a busy server, set `TRACING_SAMPLING_PROBABILITY=0.1` to trace one request in ten.
+
+Every response from the gateway carries an `X-Trace-Id` header, and the same id is in both services' log lines and in Jaeger, so `docker compose logs gateway python-service | grep <trace id>` shows everything that happened for one request.
+
 ## Backups
 
 ```bash

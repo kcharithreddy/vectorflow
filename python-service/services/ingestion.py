@@ -4,6 +4,7 @@ import asyncio
 import logging
 import uuid
 
+import observability as obs
 from config import get_settings
 from exceptions import InvalidRequestError
 from models.schemas import DocumentStatus, IngestRequest, IngestResponse
@@ -38,6 +39,7 @@ async def ingest_document(
         embeddings=embeddings,
         metadata=request.metadata,
     )
+    obs.CHUNKS_INGESTED.inc(chunk_count)
     logger.info("Ingested document id=%s title=%r chunks=%d", document_id, request.title, chunk_count)
 
     return IngestResponse(

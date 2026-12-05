@@ -14,6 +14,7 @@ from typing import List, Optional, Protocol, Sequence
 
 from openai import AsyncOpenAI
 
+import observability as obs
 from config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
@@ -89,9 +90,22 @@ class EmbeddingService:
             kwargs["dimensions"] = self.dimensions
         return kwargs
 
+    async def _embed(self, inputs):
+        """One embeddings API call, counted with its token usage."""
+        try:
+            response = await self.client.embeddings.create(input=inputs, **self._embedding_kwargs())
+        except Exception:
+            obs.EMBEDDING_REQUESTS.labels("error").inc()
+            raise
+        obs.EMBEDDING_REQUESTS.labels("ok").inc()
+        tokens = getattr(getattr(response, "usage", None), "prompt_tokens", None)
+        if isinstance(tokens, int) and tokens > 0:
+            obs.EMBEDDING_TOKENS.inc(tokens)
+        return response
+
     async def generate_embedding_async(self, text: str) -> List[float]:
         """Generate an embedding for a single text."""
-        response = await self.client.embeddings.create(input=text, **self._embedding_kwargs())
+        response = await self._embed(text)
         return response.data[0].embedding
 
     async def generate_embeddings_async(self, texts: List[str]) -> List[List[float]]:
@@ -101,7 +115,7 @@ class EmbeddingService:
         batches = [texts[i:i + self.batch_size] for i in range(0, len(texts), self.batch_size)]
 
         async def embed_batch(batch: List[str]) -> List[List[float]]:
-            response = await self.client.embeddings.create(input=batch, **self._embedding_kwargs())
+            response = await self._embed(batch)
             # The API may return items out of order; sort by index to be safe.
             return [item.embedding for item in sorted(response.data, key=lambda d: d.index)]
 

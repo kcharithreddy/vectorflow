@@ -10,16 +10,14 @@ from fastapi.responses import JSONResponse
 
 from config import APP_VERSION, get_settings
 from exceptions import VectorFlowError
+from observability import configure_logging, metrics_endpoint, metrics_middleware, setup_tracing
 from models.schemas import HealthResponse
 from routers import ask, bulk_ingest, extract, ingest, search
 from services.qdrant_service import get_qdrant_service
 
 settings = get_settings()
 
-logging.basicConfig(
-    level=settings.log_level.upper(),
-    format="%(asctime)s %(levelname)-7s %(name)s - %(message)s",
-)
+configure_logging(settings.log_level)
 logger = logging.getLogger("vectorflow")
 
 STARTUP_RETRIES = 10
@@ -78,6 +76,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.middleware("http")(metrics_middleware)
+# Prometheus scrape target, like /health reachable without the internal API key
+# (the service is only reachable inside the Docker network).
+app.add_route("/metrics", metrics_endpoint, include_in_schema=False)
+setup_tracing(app)
 
 app.include_router(ingest.router)
 app.include_router(bulk_ingest.router)

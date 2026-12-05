@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vectorflow.exception.GatewayException;
+import com.vectorflow.metrics.ChatMetrics;
 import com.vectorflow.model.User;
 import com.vectorflow.ratelimit.RateLimiter;
 import com.vectorflow.security.GraphQlAuthGuard;
@@ -20,13 +21,17 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.SignalType;
 import reactor.core.scheduler.Schedulers;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
@@ -52,6 +57,7 @@ public class AskStreamController {
     private final VectorSearchService vectorSearchService;
     private final RateLimiter rateLimiter;
     private final ConversationService conversationService;
+    private final ChatMetrics metrics;
 
     /** Answer modes: grounded in documents, general knowledge, or auto (documents when they answer it). */
     static final Set<String> MODES = Set.of("auto", "documents", "general");
@@ -106,6 +112,9 @@ public class AskStreamController {
 
         StringBuilder answer = new StringBuilder();
         AtomicReference<JsonNode> done = new AtomicReference<>();
+        long started = System.nanoTime();
+        AtomicLong firstToken = new AtomicLong();
+        AtomicBoolean failed = new AtomicBoolean();
 
         Flux<ServerSentEvent<String>> header = Flux.just(event("conversation", Map.of(
                 "id", conversationId.toString(),
@@ -118,18 +127,37 @@ public class AskStreamController {
                 .doOnNext(e -> {
                     try {
                         if ("delta".equals(e.event())) {
+                            firstToken.compareAndSet(0, System.nanoTime() - started);
                             answer.append(JSON.readTree(e.data()).path("text").asText(""));
                         } else if ("done".equals(e.event())) {
                             done.set(JSON.readTree(e.data()));
+                        } else if ("error".equals(e.event())) {
+                            failed.set(true);
                         }
                     } catch (Exception ex) {
                         log.debug("Unparseable stream event: {}", ex.getMessage());
                     }
                 })
                 // Persist when the stream ends for any reason (completed, error, or client pressed Stop).
-                .doFinally(signal -> Schedulers.boundedElastic().schedule(() -> save(answerId, conversationId, answer, done.get())));
+                .doFinally(signal -> {
+                    record(signal, mode, model, done.get(), failed.get(), started, firstToken.get());
+                    Schedulers.boundedElastic().schedule(() -> save(answerId, conversationId, answer, done.get()));
+                });
 
         return header.concatWith(answerStream);
+    }
+
+    private void record(SignalType signal, String mode, String model, JsonNode done, boolean failed, long started, long firstToken) {
+        try {
+            String outcome = signal == SignalType.CANCEL ? ChatMetrics.STOPPED
+                    : failed || signal == SignalType.ON_ERROR || done == null ? ChatMetrics.ERROR
+                    : ChatMetrics.COMPLETED;
+            String usedModel = done != null && text(done, "model") != null ? text(done, "model") : model;
+            metrics.answer(mode, done == null ? null : text(done, "answer_type"), usedModel, outcome,
+                    Duration.ofNanos(System.nanoTime() - started), firstToken == 0 ? null : Duration.ofNanos(firstToken));
+        } catch (Exception e) {
+            log.debug("Could not record answer metrics: {}", e.getMessage());
+        }
     }
 
     private void save(UUID answerId, UUID conversationId, StringBuilder answer, JsonNode done) {

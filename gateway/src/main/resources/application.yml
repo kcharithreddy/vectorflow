@@ -57,6 +57,10 @@ spring:
     serialization:
       write-dates-as-timestamps: false
 
+  # Carry the trace context into Reactor pipelines (the streamed answer and the AI-service calls).
+  reactor:
+    context-propagation: auto
+
 server:
   port: 8080
   shutdown: graceful
@@ -68,7 +72,9 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        # /actuator/prometheus is for the monitoring network only: nginx never proxies it,
+        # and the gateway's port is not published in production.
+        include: health,info,prometheus
   endpoint:
     health:
       show-details: never
@@ -77,6 +83,22 @@ management:
   health:
     redis:
       enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    # A few fixed latency buckets (for p95 in Grafana) instead of Micrometer's ~70 default ones.
+    distribution:
+      slo:
+        http.server.requests: 25ms,50ms,100ms,250ms,500ms,1s,2500ms,5s,10s,30s
+        http.client.requests: 50ms,100ms,250ms,500ms,1s,2500ms,5s,10s,30s,60s
+  # Every request gets a W3C trace id (also in the logs and the X-Trace-Id response header).
+  # Spans are exported only when MANAGEMENT_OTLP_TRACING_ENDPOINT is set (see docker-compose.monitoring.yml).
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  observations:
+    enable:
+      spring.security: false   # one span per security filter is noise in every trace
 
 app:
   python-service:
@@ -113,6 +135,7 @@ app:
     max-depth: 10
     max-complexity: 300
 
+# With tracing on, Spring Boot adds [traceId-spanId] to every log line.
 logging:
   level:
     com.vectorflow: ${LOG_LEVEL:INFO}

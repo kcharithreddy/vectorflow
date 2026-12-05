@@ -1,0 +1,49 @@
+# Alert rules, visible at http://127.0.0.1:9090/alerts.
+# To get notified (email, Slack, ...), add Alertmanager; these rules work with it unchanged.
+groups:
+  - name: vectorflow
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.job }} is not answering metrics scrapes"
+
+      - alert: AnswersFailing
+        expr: |
+          sum(rate(vectorflow_answers_total{outcome="error"}[10m]))
+            / sum(rate(vectorflow_answers_total[10m])) > 0.1
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "More than 10% of answers are failing"
+          description: "Check the AI service logs and the OpenAI status/budget."
+
+      - alert: SlowFirstToken
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(vectorflow_answer_first_token_seconds_bucket[10m]))) > 5
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "95% of answers start within {{ $value | humanizeDuration }} (target: 5s)"
+
+      - alert: ServerErrors
+        expr: |
+          sum(rate(http_server_requests_seconds_count{application="vectorflow-gateway", status=~"5.."}[5m])) > 0.1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "The gateway is returning 5xx errors"
+
+      - alert: LoginFailureSpike
+        expr: sum(increase(vectorflow_audit_events_total{event=~"LOGIN_FAILURE|LOGIN_LOCKED"}[10m])) > 50
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} failed sign-ins in 10 minutes: possible password guessing"
+
+      - alert: TokenSpendSpike
+        expr: sum(increase(vectorflow_ai_llm_tokens_total[1h])) > 2e6
+        labels: {severity: warning}
+        annotations:
+          summary: "Over 2 million OpenAI tokens in the last hour: check usage and your budget"

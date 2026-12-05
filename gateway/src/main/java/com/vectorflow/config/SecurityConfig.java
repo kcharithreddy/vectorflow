@@ -54,6 +54,8 @@ public class SecurityConfig {
                         // REST endpoints authorize per request via GraphQlAuthGuard (JSON 401/403)
                         .requestMatchers("/api/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                        // Scraped by Prometheus inside the Docker network; never proxied by nginx.
+                        .requestMatchers("/actuator/prometheus").permitAll()
                         // Spring's error page must stay reachable, or real errors get masked as 403
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated()
