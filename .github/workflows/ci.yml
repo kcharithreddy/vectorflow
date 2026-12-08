@@ -39,6 +39,8 @@ jobs:
           java-version: "17"
           cache: maven
       - run: mvn -B verify
+      - name: Compile the load test
+        run: mvn -B -f ../loadtest/pom.xml test-compile
 
   frontend:
     name: Frontend build

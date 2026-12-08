@@ -27,6 +27,7 @@ class DocumentServiceTest {
     private VectorSearchService vectors;
     private DocumentRepository repo;
     private DocumentService service;
+    private DocumentProcessor processor;
     private User editor;
 
     @BeforeEach
@@ -35,7 +36,8 @@ class DocumentServiceTest {
         repo = mock(DocumentRepository.class);
         when(repo.save(any(Document.class))).thenAnswer(inv -> inv.getArgument(0));
         when(repo.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
-        service = new DocumentService(vectors, repo, new com.vectorflow.audit.AuditLog());
+        processor = mock(DocumentProcessor.class);
+        service = new DocumentService(vectors, repo, new com.vectorflow.audit.AuditLog(), processor);
         editor = User.builder().id(UUID.randomUUID()).email("e@x.io").role(Role.EDITOR).build();
     }
 
@@ -54,6 +56,24 @@ class DocumentServiceTest {
         assertThat(doc.getStatus()).isEqualTo(Document.STATUS_COMPLETED);
         assertThat(doc.getChunkCount()).isEqualTo(3);
         assertThat(doc.getMetadata()).containsEntry("category", "c").containsEntry("tags", List.of("t"));
+    }
+
+    @Test
+    void submitSavesAProcessingRowAndHandsItToTheBackgroundProcessor() {
+        Document doc = service.submit(editor, new DocumentService.DocumentInput(" Notes ", "body", null));
+
+        assertThat(doc.getStatus()).isEqualTo(Document.STATUS_PROCESSING);
+        assertThat(doc.getTitle()).isEqualTo("Notes");
+        verify(repo).save(doc);
+        verify(processor).submit(eq(doc), eq("body"), isNull(), eq("e@x.io"));
+        verifyNoInteractions(vectors);  // nothing is embedded on the request thread
+    }
+
+    @Test
+    void submitValidatesBeforeSavingAnything() {
+        assertThatThrownBy(() -> service.submit(editor, new DocumentService.DocumentInput("T", "  ", null)))
+                .isInstanceOf(GatewayException.class);
+        verifyNoInteractions(repo, processor);
     }
 
     @Test

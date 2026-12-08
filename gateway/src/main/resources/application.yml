@@ -106,6 +106,14 @@ app:
     api-key: ${INTERNAL_API_KEY:}
     connect-timeout: ${PYTHON_SERVICE_CONNECT_TIMEOUT:PT5S}
     response-timeout: ${PYTHON_SERVICE_RESPONSE_TIMEOUT:PT180S}
+    # Circuit breaker + retries (AiServiceResilience): fail fast with 503 while the AI service is down.
+    resilience:
+      failure-rate-threshold: 50   # % of recent calls that were outages (unreachable, timeout, 5xx)
+      sliding-window: 20           # recent calls considered
+      minimum-calls: 10
+      open-duration: ${AI_CIRCUIT_OPEN_DURATION:PT30S}
+      retry-attempts: 3            # idempotent reads only
+      retry-backoff: PT0.2S
   jwt:
     secret: ${JWT_SECRET:vectorflow-super-secret-key-change-in-production}
     expiration: ${JWT_EXPIRATION_MS:86400000}  # 24 hours
@@ -125,6 +133,11 @@ app:
     # Optional: create/update this ADMIN account at startup (password must be 8+ chars with a letter and a number)
     admin-email: ${ADMIN_EMAIL:}
     admin-password: ${ADMIN_PASSWORD:}
+  # Uploads are embedded in the background by a bounded worker pool (DocumentProcessor).
+  ingestion:
+    workers: ${INGESTION_WORKERS:2}
+    queue-capacity: ${INGESTION_QUEUE_CAPACITY:50}
+    stale-after: ${INGESTION_STALE_AFTER:PT15M}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     ask-per-minute: ${RATE_LIMIT_ASK_PER_MINUTE:30}

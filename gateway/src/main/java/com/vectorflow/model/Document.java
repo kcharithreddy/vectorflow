@@ -55,6 +55,10 @@ public class Document implements Persistable<UUID> {
     @Builder.Default
     private String status = STATUS_PROCESSING;
 
+    /** Why processing failed (null otherwise). */
+    @Column(name = "status_message", length = 500)
+    private String statusMessage;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
     private Map<String, Object> metadata;

@@ -13,7 +13,7 @@ render as rich Markdown, and cite the exact source passages they came from.
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776ab)
 ![React 18](https://img.shields.io/badge/React-18-61dafb)
 ![Qdrant](https://img.shields.io/badge/Vector%20DB-Qdrant-dc244c)
-![Tests](https://img.shields.io/badge/tests-217%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-233%20passing-brightgreen)
 
 <img src="docs/images/demo.gif" alt="VectorFlow demo: a conversation with streamed, cited answers, a follow-up question and a formatted Markdown answer" width="860">
 
@@ -42,10 +42,11 @@ The **Spring Boot gateway** is the system's backbone: every request from the bro
 | **API** | Spring for GraphQL schema with queries, mutations and query depth/complexity limits; a streaming REST endpoint that relays answers as Server-Sent Events |
 | **Security** | Spring Security with stateless JWT (jjwt), roles read from the database per request, BCrypt, login lockout, token revocation on password change, CORS and security headers |
 | **Data** | Spring Data JPA on PostgreSQL with versioned Flyway migrations: users, documents, conversations, messages, feedback |
-| **Performance** | Redis for caching and per-user rate limits; non-blocking calls to the AI service with WebClient |
+| **Performance** | Redis for caching and per-user rate limits; non-blocking calls to the AI service with WebClient; uploads embedded in the background by a bounded worker pool; load-tested with Gatling (200 users, 0 errors, [results](loadtest/README.md)) |
+| **Resilience** | Resilience4j circuit breaker around the AI service (fails fast with 503 + `Retry-After` while it is down, recovers by itself) and retries with exponential backoff for idempotent reads; graceful shutdown |
 | **Product features** | Conversations and history, document upload (PDF/DOCX/text with file-signature checks), sharing by link, 👍/👎 feedback, admin user management and usage analytics |
 | **Observability** | Micrometer metrics scraped by Prometheus (request latency, answer time, time to first token, feedback, audit events), OpenTelemetry tracing propagated to the AI service, trace ids in every log line and an `X-Trace-Id` response header |
-| **Quality** | 109 JUnit 5 + Mockito unit tests and 7 Testcontainers integration tests against real PostgreSQL and Redis, structured audit logging, Actuator health checks, strict production mode that refuses default secrets |
+| **Quality** | 123 JUnit 5 + Mockito unit tests and 9 Testcontainers integration tests against real PostgreSQL and Redis, structured audit logging, Actuator health checks, strict production mode that refuses default secrets |
 
 Source: [`gateway`](gateway/src/main/java/com/vectorflow) (`security`, `graphql`, `service`, `web`, `admin`, `ratelimit`, `audit`, `metrics` packages).
 
@@ -62,7 +63,8 @@ Source: [`gateway`](gateway/src/main/java/com/vectorflow) (`security`, `graphql`
 - **Grounded answers with citations**: every answer cites numbered sources; click [1] to jump to the passage
 - **Streaming responses**: tokens flow from OpenAI → Python → Spring gateway → browser via Server-Sent Events
 - **Honest when it doesn't know**: a relevance threshold skips the LLM for off-topic questions (no hallucination, no cost)
-- **Upload PDF, DOCX, Markdown and text** with drag-and-drop; content-signature checks reject disguised files
+- **Upload PDF, DOCX, Markdown and text** with drag-and-drop; content-signature checks reject disguised files. Uploads return at once and are embedded in the background, with a live *Processing…* status and a clear reason if one fails
+- **Stays up when a dependency doesn't**: a circuit breaker stops calling a failing AI service and answers at once with a clear message, then recovers by itself; idempotent calls are retried
 - **Microservices**: Spring Boot GraphQL gateway + FastAPI AI service + React app, 6 containers with Docker Compose
 - **Security in depth**: JWT + roles, login lockout, per-user rate limits, GraphQL depth limits, CSP and security headers, audit log ([SECURITY.md](SECURITY.md))
 - **Measured quality**: an evaluation suite scores 100% retrieval hit@1 and 100% off-topic honesty on its benchmark ([results](#-evaluation))
@@ -74,7 +76,7 @@ Source: [`gateway`](gateway/src/main/java/com/vectorflow) (`security`, `graphql`
 - **Edit your last question** and get a fresh answer (the old question and answer are replaced, also in the saved history), and **search your chats** from the sidebar
 - **Team accounts**: admins add users (with a one-time temporary password), change roles, reset passwords and remove accounts on a Users page; everyone can change their password in Account settings, which signs out their other sessions
 - **Production observability**: Prometheus metrics from both services, a provisioned Grafana dashboard, alert rules, and distributed traces in Jaeger that follow one question from the gateway through the AI service to OpenAI and Qdrant ([details](#-observability))
-- **217 automated tests** (101 Python, 109 Java unit, 7 Java integration with Testcontainers) + browser end-to-end tests, CI on every push, Dependabot
+- **233 automated tests** (101 Python, 123 Java unit, 9 Java integration with Testcontainers) + browser end-to-end tests and a [Gatling load test](loadtest/README.md), CI on every push, Dependabot
 - **One-command deployment** with HTTPS (`deploy/setup.sh`), production hardening and backups ([guide](docs/DEPLOY.md))
 - **Polished, responsive UI**: ChatGPT-style layout, light and dark themes, mobile drawer, keyboard friendly
 - **Versioned database migrations** with Flyway (existing databases upgrade in place)
@@ -734,7 +736,7 @@ vectorflow/
 │       │   ├── repository/     # Spring Data JPA repositories
 │       │   ├── security/       # JWT provider + filter, GraphQlAuthGuard
 │       │   ├── metrics/        # ChatMetrics (Micrometer counters and timers)
-│       │   └── service/        # AuthService, DocumentService, PythonServiceClient, validation
+│       │   └── service/        # AuthService, DocumentService, DocumentProcessor (background ingestion), PythonServiceClient + AiServiceResilience, validation
 │       ├── main/resources/     # application.yml, graphql/schema.graphqls, db/migration (Flyway)
 │       └── test/java/...       # Unit tests (JUnit 5 + Mockito), it/GatewayIT (Testcontainers)
 │
@@ -752,6 +754,7 @@ vectorflow/
 │   └── tests/                  # pytest suite (runs offline with fakes + in-memory Qdrant)
 │
 ├── eval/                       # RAG benchmark: dataset.json + run_eval.py (retrieval, answers, honesty, latency)
+├── loadtest/                   # Gatling load test (Java DSL) and results
 ├── scripts/
 │   ├── init-db.sql             # PostgreSQL schema + dev seed users
 │   └── bulk_ingest_data.py     # Bulk ingestion of sample data
@@ -782,6 +785,8 @@ vectorflow/
 | `SEARCH_CACHE_TTL` / `ASK_CACHE_TTL` | Redis cache TTLs (ISO-8601) | `PT5M` / `PT10M` |
 | `LOG_LEVEL` | Log level for both services | `INFO` |
 | `TRACING_SAMPLING_PROBABILITY` | Share of requests traced by the gateway (0 to 1) | `1.0` |
+| `INGESTION_WORKERS` / `INGESTION_QUEUE_CAPACITY` | Uploads embedded at the same time / waiting before new ones get a 503 | `2` / `50` |
+| `AI_CIRCUIT_OPEN_DURATION` | How long the gateway stops calling a failing AI service before trying again | `PT30S` |
 | `GRAFANA_ADMIN_PASSWORD` / `PROMETHEUS_RETENTION` | Monitoring overlay: Grafana admin password, metrics retention | `admin` / `30d` |
 
 Python-service tuning (`python-service/config.py`, all overridable via env): `CHUNK_SIZE` (500 tokens),
@@ -977,6 +982,14 @@ curl http://localhost:8000/metrics               # AI service metrics
 - **Qdrant HNSW index**: approximate nearest neighbour search in ~O(log n)
 - **Redis TTLs**: tune `SEARCH_CACHE_TTL` / `ASK_CACHE_TTL` to your data freshness needs
 - **Timeouts**: the gateway applies connect/response timeouts to Python service calls
+- **Background ingestion**: an upload returns `202 Accepted` in ~0.25 s once the file has been read; `INGESTION_WORKERS`
+  threads embed documents from a bounded queue (full queue → `503` instead of running out of memory), the trace
+  context follows the job, documents stuck by a restart are marked failed, and shutdown waits for running jobs
+- **Circuit breaker**: after repeated outages (unreachable, timeout, 5xx; never 4xx) calls fail in ~20 ms instead of
+  waiting for timeouts, which keeps threads and connections free for everything else; state and retries are on the
+  Grafana dashboard with an alert
+- **Load test**: 200 concurrent users, 13,208 requests, 0 failures; p95 13 ms for lists, 11 ms for search, and
+  streamed answers within ~0.3 s of the model's own time ([details](loadtest/README.md))
 
 ---
 

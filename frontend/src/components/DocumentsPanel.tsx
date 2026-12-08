@@ -23,10 +23,19 @@ export default function DocumentsPanel({ user, canEdit, version, onChanged, onAs
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [open, setOpen] = useState<DocumentItem | null>(null);
+  const [poll, setPoll] = useState(0);
+  const processing = docs.some((d) => d.status === "PROCESSING");
+
+  // While something is being embedded in the background, refresh the list every 2 s.
+  useEffect(() => {
+    if (!processing) return;
+    const timer = window.setTimeout(() => setPoll((n) => n + 1), 2000);
+    return () => window.clearTimeout(timer);
+  }, [processing, docs]);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (poll === 0) setLoading(true);
     api
       .documents(1, 100, mineOnly)
       .then((page) => {
@@ -40,7 +49,7 @@ export default function DocumentsPanel({ user, canEdit, version, onChanged, onAs
     return () => {
       cancelled = true;
     };
-  }, [version, mineOnly, onError]);
+  }, [version, mineOnly, poll, onError]);
 
   async function remove(doc: DocumentItem) {
     if (!confirm(`Delete "${doc.title}"? This removes it from search.`)) return;
@@ -96,10 +105,19 @@ export default function DocumentsPanel({ user, canEdit, version, onChanged, onAs
                   {d.title}
                 </button>
                 <span className="doc-meta">
-                  <span className={`status status-${d.status.toLowerCase()}`}>{d.status.toLowerCase()}</span>
-                  {d.chunkCount} chunk{d.chunkCount === 1 ? "" : "s"}
+                  {d.status === "PROCESSING" ? (
+                    <span className="status status-processing" role="status">
+                      <span className="spinner" aria-hidden /> Processing…
+                    </span>
+                  ) : (
+                    <>
+                      <span className={`status status-${d.status.toLowerCase()}`}>{d.status.toLowerCase()}</span>
+                      {d.status === "COMPLETED" && `${d.chunkCount} chunk${d.chunkCount === 1 ? "" : "s"}`}
+                    </>
+                  )}
                   {d.metadata?.category && <span className="chip">{d.metadata.category}</span>}
                 </span>
+                {d.status === "FAILED" && d.statusMessage && <span className="doc-error">{d.statusMessage}</span>}
               </div>
               {d.status === "COMPLETED" && (
                 <button className="icon-btn" title="Ask about this document" aria-label={`Ask about ${d.title}`} onClick={() => onAsk({ id: d.id, title: d.title })}>

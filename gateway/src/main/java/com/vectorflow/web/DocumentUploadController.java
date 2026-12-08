@@ -11,10 +11,12 @@ import com.vectorflow.service.InputValidator;
 import com.vectorflow.service.VectorSearchService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -26,7 +28,8 @@ import java.util.List;
  * File upload (PDF, DOCX, text). GraphQL isn't a good fit for binary uploads,
  * so this is a small REST endpoint that reuses the same auth guard and
  * ingestion pipeline as the {@code ingest} mutation:
- * upload -> text extraction (Python service) -> chunk + embed + store.
+ * upload -> text extraction (Python service) -> 202 Accepted, then
+ * chunk + embed + store in the background ({@link com.vectorflow.service.DocumentProcessor}).
  */
 @RestController
 @RequestMapping("/api/documents")
@@ -51,6 +54,7 @@ public class DocumentUploadController {
     ) {}
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.ACCEPTED)
     public UploadResponse upload(
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "title", required = false) String title,
@@ -69,18 +73,19 @@ public class DocumentUploadController {
 
         String finalTitle = title != null && !title.isBlank() ? title : titleFromFilename(filename);
         Metadata metadata = Metadata.builder().category(category).tags(parseTags(tags)).build();
-        var result = documentService.ingest(user,
+        // Reading the file is quick and catches bad files right away; embedding runs in the background.
+        var document = documentService.submit(user,
                 new DocumentService.DocumentInput(
                         InputValidator.requireText(finalTitle, "title", InputValidator.MAX_TITLE_LENGTH),
                         extracted.text(),
                         metadata));
 
         return new UploadResponse(
-                result.document_id(),
-                result.title(),
-                result.chunk_count() != null ? result.chunk_count() : 0,
-                result.status() != null ? result.status().toUpperCase() : "FAILED",
-                result.message(),
+                document.getId().toString(),
+                document.getTitle(),
+                0,
+                "PROCESSING",
+                "Processing in the background",
                 extracted.file_type(),
                 extracted.pages(),
                 extracted.characters() != null ? extracted.characters() : extracted.text().length());

@@ -47,3 +47,19 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "Over 2 million OpenAI tokens in the last hour: check usage and your budget"
+
+      - alert: AiServiceCircuitOpen
+        expr: max(resilience4j_circuitbreaker_state{name="ai-service", state="open"}) == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "The gateway stopped calling the AI service after repeated failures"
+          description: "Questions and uploads get an immediate 503. Check the AI service, Qdrant and OpenAI."
+
+      - alert: DocumentQueueBackingUp
+        expr: sum(executor_queued_tasks{name="document.ingestion"}) > 40
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value }} uploads are waiting to be embedded"
+          description: "Uploads are refused at 50. Raise INGESTION_WORKERS or check OpenAI rate limits."

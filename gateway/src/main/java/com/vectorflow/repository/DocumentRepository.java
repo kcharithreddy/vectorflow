@@ -18,6 +18,8 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
 
     List<Document> findByStatus(String status);
 
+    List<Document> findByStatusAndUpdatedAtBefore(String status, java.time.LocalDateTime cutoff);
+
     @EntityGraph(attributePaths = "user")
     Page<Document> findAllBy(Pageable pageable);
 

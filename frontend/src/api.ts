@@ -19,6 +19,8 @@ export interface DocumentItem {
   title: string;
   chunkCount: number;
   status: "PROCESSING" | "COMPLETED" | "FAILED";
+  /** Why processing failed (FAILED only). */
+  statusMessage?: string | null;
   ownerEmail: string | null;
   createdAt: string;
   metadata: Metadata | null;
@@ -286,7 +288,7 @@ export const api = {
   async documents(page = 1, pageSize = 50, mine = false) {
     const d = await gql<{ documents: DocumentPage }>(
       `query($p:Int,$s:Int,$m:Boolean){ documents(page:$p,pageSize:$s,mine:$m){
-         totalCount hasNext items{ id title chunkCount status ownerEmail createdAt metadata{ category tags } } } }`,
+         totalCount hasNext items{ id title chunkCount status statusMessage ownerEmail createdAt metadata{ category tags } } } }`,
       { p: page, s: pageSize, m: mine },
     );
     return d.documents;
@@ -302,7 +304,11 @@ export const api = {
     return d.ingest;
   },
 
-  /** Upload a PDF/DOCX/text file; the server extracts its text and ingests it. */
+  /**
+   * Upload a PDF/DOCX/text file. The server reads it right away (bad files fail here) and
+   * returns status PROCESSING; embedding runs in the background and the Documents list
+   * shows when it's ready.
+   */
   async uploadFile(file: File, opts: { title?: string; category?: string; tags?: string[] } = {}) {
     const form = new FormData();
     form.append("file", file);

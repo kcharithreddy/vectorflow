@@ -277,6 +277,8 @@ type Document {
     title: String!
     chunkCount: Int!
     status: DocumentStatus!
+    """Why processing failed (FAILED documents only)"""
+    statusMessage: String
     metadata: Metadata
     """Email of the user who ingested the document"""
     ownerEmail: String

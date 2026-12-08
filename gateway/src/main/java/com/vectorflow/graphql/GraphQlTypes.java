@@ -114,13 +114,14 @@ public final class GraphQlTypes {
     public record AssignRoleResponse(boolean success, String message, UserOutput user) {}
 
     public record DocumentOutput(String id, String title, Integer chunkCount, DocumentStatus status,
-                                 MetadataOutput metadata, String ownerEmail, String createdAt) {
+                                 String statusMessage, MetadataOutput metadata, String ownerEmail, String createdAt) {
         static DocumentOutput from(Document d) {
             return new DocumentOutput(
                     d.getId().toString(),
                     d.getTitle(),
                     d.getChunkCount() != null ? d.getChunkCount() : 0,
                     DocumentStatus.from(d.getStatus()),
+                    d.getStatusMessage(),
                     MetadataOutput.from(d.getMetadata()),
                     d.getUser() != null ? d.getUser().getEmail() : null,
                     d.getCreatedAt() != null ? d.getCreatedAt().toString() : "");

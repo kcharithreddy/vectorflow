@@ -159,6 +159,36 @@ class GatewayIT {
     }
 
     @Test
+    void anUploadReturnsAtOnceAndIsEmbeddedInTheBackground() {
+        String token = login("editor@vectorflow.dev", "editor123");
+
+        ResponseEntity<JsonNode> upload = upload(token, "k8s-notes.txt", "Pods run containers.");
+
+        assertThat(upload.getStatusCode().value()).isEqualTo(202);
+        assertThat(upload.getBody().path("status").asText()).isEqualTo("PROCESSING");
+        String id = upload.getBody().path("documentId").asText();
+        await().atMost(java.time.Duration.ofSeconds(10)).untilAsserted(() -> {
+            JsonNode doc = document(token, id);
+            assertThat(doc.path("status").asText()).isEqualTo("COMPLETED");
+            assertThat(doc.path("chunkCount").asInt()).isEqualTo(2);
+            assertThat(doc.path("title").asText()).isEqualTo("k8s notes");
+        });
+    }
+
+    @Test
+    void aDocumentThatCannotBeEmbeddedIsMarkedFailedWithTheReason() {
+        String token = login("editor@vectorflow.dev", "editor123");
+
+        String id = upload(token, "broken.txt", "FAIL").getBody().path("documentId").asText();
+
+        await().atMost(java.time.Duration.ofSeconds(10)).untilAsserted(() -> {
+            JsonNode doc = document(token, id);
+            assertThat(doc.path("status").asText()).isEqualTo("FAILED");
+            assertThat(doc.path("statusMessage").asText()).isEqualTo("Could not embed this document");
+        });
+    }
+
+    @Test
     void adminsSeeEveryAccountWithActivityCounts() {
         String admin = login("admin@vectorflow.dev", "admin123");
         JsonNode users = graphql(admin, "{ users { email role documentCount conversationCount lastLoginAt } }", Map.of()).at("/data/users");
@@ -202,6 +232,30 @@ class GatewayIT {
         }
     }
 
+    private ResponseEntity<JsonNode> upload(String token, String filename, String content) {
+        var form = new org.springframework.util.LinkedMultiValueMap<String, Object>();
+        form.add("file", new org.springframework.core.io.ByteArrayResource(content.getBytes(StandardCharsets.UTF_8)) {
+            @Override
+            public String getFilename() {
+                return filename;
+            }
+        });
+        HttpHeaders headers = auth(token);
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        return http.postForEntity("/api/documents/upload", new HttpEntity<>(form, headers), JsonNode.class);
+    }
+
+    private JsonNode document(String token, String id) {
+        JsonNode items = graphql(token, "{ documents(page:1,pageSize:100){ items{ id title status statusMessage chunkCount } } }", Map.of())
+                .at("/data/documents/items");
+        for (JsonNode item : items) {
+            if (id.equals(item.path("id").asText())) {
+                return item;
+            }
+        }
+        throw new AssertionError("Document " + id + " is not listed: " + items);
+    }
+
     private static HttpHeaders auth(String token) {
         HttpHeaders headers = new HttpHeaders();
         if (token != null) {
@@ -223,6 +277,22 @@ class GatewayIT {
                 } else if ("/api/models".equals(path)) {
                     respond(exchange, 200, "application/json",
                             "{\"models\":[\"gpt-4o-mini\"],\"default_model\":\"gpt-4o-mini\",\"modes\":[\"auto\",\"documents\",\"general\"],\"hybrid_search\":true}");
+                } else if ("/api/extract".equals(path)) {
+                    // The multipart body holds the file's bytes; echo them back as the "extracted" text.
+                    String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                    String text = body.contains("FAIL") ? "FAIL please" : "Pods run containers.";
+                    respond(exchange, 200, "application/json", JSON.writeValueAsString(Map.of(
+                            "filename", "notes.txt", "file_type", "txt", "text", text, "characters", text.length())));
+                } else if ("/api/ingest".equals(path)) {
+                    JsonNode request = JSON.readTree(exchange.getRequestBody());
+                    sleep(300);  // embedding takes a while: the upload must not wait for it
+                    boolean fail = request.path("content").asText().contains("FAIL");
+                    respond(exchange, 200, "application/json", JSON.writeValueAsString(Map.of(
+                            "document_id", request.path("document_id").asText(),
+                            "title", request.path("title").asText(),
+                            "chunk_count", fail ? 0 : 2,
+                            "status", fail ? "failed" : "completed",
+                            "message", fail ? "Could not embed this document" : "ok")));
                 } else if ("/api/ask/stream".equals(path)) {
                     exchange.getRequestBody().readAllBytes();
                     respond(exchange, 200, "text/event-stream", String.join("",
@@ -239,6 +309,14 @@ class GatewayIT {
             return server;
         } catch (IOException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

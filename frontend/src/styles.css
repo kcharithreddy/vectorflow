@@ -219,6 +219,10 @@ input[type="checkbox"] { width: auto; accent-color: var(--primary); }
 .status-completed { color: var(--ok); }
 .status-processing { color: var(--warn); }
 .status-failed { color: var(--danger); }
+.status-processing { display: inline-flex; align-items: center; gap: 5px; text-transform: none; }
+.spinner { width: 10px; height: 10px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.doc-error { display: block; font-size: 12px; color: var(--danger); margin-top: 2px; line-height: 1.35; }
 .empty p { margin: 0 0 4px; }
 
 /* ---------- chat ---------- */

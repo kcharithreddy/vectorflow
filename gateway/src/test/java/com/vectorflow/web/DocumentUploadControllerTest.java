@@ -37,23 +37,26 @@ class DocumentUploadControllerTest {
     }
 
     @Test
-    void uploadExtractsThenIngestsWithFilenameTitleAndMetadata() throws Exception {
+    void uploadExtractsThenQueuesTheDocumentWithFilenameTitleAndMetadata() throws Exception {
         when(guard.requireAnyRole(Role.EDITOR, Role.ADMIN)).thenReturn(editor);
         when(vectors.extractText(eq("lecture_notes-week1.pdf"), any()))
                 .thenReturn(new VectorSearchService.ExtractResult("lecture_notes-week1.pdf", "pdf", "Some text", 9, 3));
-        when(documents.ingest(eq(editor), any())).thenReturn(
-                new VectorSearchService.IngestResult("doc-1", "lecture notes week1", 1, "completed", "ok"));
+        UUID id = UUID.randomUUID();
+        when(documents.submit(eq(editor), any())).thenAnswer(inv -> com.vectorflow.model.Document.builder()
+                .id(id).title(inv.<DocumentService.DocumentInput>getArgument(1).title()).build());
 
         var res = controller.upload(new MockMultipartFile("file", "lecture_notes-week1.pdf", "application/pdf", new byte[]{1, 2}),
                 null, "school", "ml, week1, ml");
 
         ArgumentCaptor<DocumentService.DocumentInput> input = ArgumentCaptor.forClass(DocumentService.DocumentInput.class);
-        verify(documents).ingest(eq(editor), input.capture());
+        verify(documents).submit(eq(editor), input.capture());
         assertThat(input.getValue().title()).isEqualTo("lecture notes week1");
         assertThat(input.getValue().content()).isEqualTo("Some text");
         assertThat(input.getValue().metadata().getCategory()).isEqualTo("school");
         assertThat(input.getValue().metadata().getTags()).containsExactly("ml", "week1");
-        assertThat(res.status()).isEqualTo("COMPLETED");
+        assertThat(res.status()).isEqualTo("PROCESSING");
+        assertThat(res.documentId()).isEqualTo(id.toString());
+        assertThat(res.title()).isEqualTo("lecture notes week1");
         assertThat(res.pages()).isEqualTo(3);
         assertThat(res.fileType()).isEqualTo("pdf");
     }

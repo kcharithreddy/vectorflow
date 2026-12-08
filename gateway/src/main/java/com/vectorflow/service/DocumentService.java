@@ -37,6 +37,7 @@ public class DocumentService {
     private final VectorSearchService vectorSearchService;
     private final DocumentRepository documentRepository;
     private final AuditLog audit;
+    private final DocumentProcessor processor;
 
     public record DocumentInput(String title, String content, Metadata metadata) {}
 
@@ -54,9 +55,23 @@ public class DocumentService {
             return result;
         } catch (RuntimeException e) {
             document.setStatus(Document.STATUS_FAILED);
+            if (e instanceof GatewayException) {
+                document.setStatusMessage(DocumentProcessor.truncate(e.getMessage()));
+            }
             documentRepository.save(document);
             throw e;
         }
+    }
+
+    /**
+     * Record the document as {@code processing} and embed it in the background
+     * ({@link DocumentProcessor}). Returns at once; the Documents list shows the outcome.
+     */
+    public Document submit(User user, DocumentInput input) {
+        DocumentInput clean = sanitize(input);
+        Document document = documentRepository.save(newDocument(user, clean));
+        processor.submit(document, clean.content(), clean.metadata(), user.getEmail());
+        return document;
     }
 
     public VectorSearchService.BulkIngestResult bulkIngest(User user, List<DocumentInput> inputs) {

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vectorflow.exception.GatewayException;
 import com.vectorflow.model.dto.Metadata;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.netty.channel.ChannelOption;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,7 +45,10 @@ public class PythonServiceClient implements VectorSearchService {
 
     static final String INTERNAL_API_KEY_HEADER = "X-Internal-API-Key";
 
+    static final String OPEN_CIRCUIT_MESSAGE = "The AI service is temporarily unavailable - please try again in a minute";
+
     private final WebClient webClient;
+    private final AiServiceResilience resilience;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public PythonServiceClient(
@@ -53,8 +57,10 @@ public class PythonServiceClient implements VectorSearchService {
             @Value("${app.python-service.api-key:}") String internalApiKey,
             @Value("${app.python-service.connect-timeout:PT5S}") Duration connectTimeout,
             @Value("${app.python-service.response-timeout:PT180S}") Duration responseTimeout,
-            @Value("${app.security.strict:false}") boolean strict
+            @Value("${app.security.strict:false}") boolean strict,
+            AiServiceResilience resilience
     ) {
+        this.resilience = resilience;
         if (strict && (internalApiKey == null || internalApiKey.isBlank() || internalApiKey.startsWith("change-me"))) {
             throw new IllegalStateException("SECURITY_STRICT is on: set a real INTERNAL_API_KEY");
         }
@@ -87,7 +93,7 @@ public class PythonServiceClient implements VectorSearchService {
         request.put("content", content);
         request.put("metadata", metadata != null ? metadata.toMap() : Map.of());
 
-        return call("ingest", () -> webClient.post()
+        return call("ingest", false, () -> webClient.post()
                 .uri("/api/ingest")
                 .bodyValue(request)
                 .retrieve()
@@ -101,7 +107,7 @@ public class PythonServiceClient implements VectorSearchService {
             @CacheEvict(cacheNames = CacheNames.ASK, allEntries = true)
     })
     public BulkIngestResult bulkIngest(List<BulkIngestDocument> documents) {
-        return call("bulk ingest", () -> webClient.post()
+        return call("bulk ingest", false, () -> webClient.post()
                 .uri("/api/bulk-ingest")
                 .bodyValue(Map.of("documents", documents))
                 .retrieve()
@@ -124,7 +130,7 @@ public class PythonServiceClient implements VectorSearchService {
         }
         log.debug("Searching: query='{}' limit={} filters={}", query, limit, filters);
 
-        return call("search", () -> webClient.post()
+        return call("search", true, () -> webClient.post()
                 .uri("/api/search")
                 .bodyValue(request)
                 .retrieve()
@@ -144,7 +150,7 @@ public class PythonServiceClient implements VectorSearchService {
         }
         log.debug("Asking: question='{}' maxSources={}", question, maxSources);
 
-        return call("ask", () -> webClient.post()
+        return call("ask", false, () -> webClient.post()
                 .uri("/api/ask")
                 .bodyValue(request)
                 .retrieve()
@@ -170,14 +176,15 @@ public class PythonServiceClient implements VectorSearchService {
         if (model != null) {
             request.put("model", model);
         }
-        return webClient.post()
+        Flux<ServerSentEvent<String>> stream = webClient.post()
                 .uri("/api/ask/stream")
                 .accept(MediaType.TEXT_EVENT_STREAM)
                 .bodyValue(request)
                 .retrieve()
                 .bodyToFlux(SSE_TYPE)
                 .filter(e -> e.event() != null && e.data() != null)
-                .map(e -> ServerSentEvent.<String>builder().event(e.event()).data(e.data()).build())
+                .map(e -> ServerSentEvent.<String>builder().event(e.event()).data(e.data()).build());
+        return resilience.stream(stream)
                 .onErrorResume(e -> Flux.just(errorEvent(streamErrorMessage(e))));
     }
 
@@ -196,6 +203,9 @@ public class PythonServiceClient implements VectorSearchService {
     private static final ParameterizedTypeReference<ServerSentEvent<String>> SSE_TYPE = new ParameterizedTypeReference<>() {};
 
     private String streamErrorMessage(Throwable e) {
+        if (e instanceof CallNotPermittedException) {
+            return OPEN_CIRCUIT_MESSAGE;
+        }
         if (e instanceof WebClientResponseException wcre) {
             if (wcre.getStatusCode().value() == 401) {
                 return "Gateway is not authorized to call the AI service (check INTERNAL_API_KEY)";
@@ -221,7 +231,7 @@ public class PythonServiceClient implements VectorSearchService {
     @Override
     public java.util.Optional<DocumentChunks> getDocument(String documentId) {
         try {
-            return java.util.Optional.of(call("get document", () -> webClient.get()
+            return java.util.Optional.of(call("get document", true, () -> webClient.get()
                     .uri("/api/documents/{id}", documentId)
                     .retrieve()
                     .bodyToMono(DocumentChunks.class)
@@ -241,7 +251,7 @@ public class PythonServiceClient implements VectorSearchService {
     })
     public boolean deleteDocument(String documentId) {
         try {
-            call("delete", () -> webClient.delete()
+            call("delete", true, () -> webClient.delete()
                     .uri("/api/documents/{id}", documentId)
                     .retrieve()
                     .toBodilessEntity()
@@ -265,7 +275,7 @@ public class PythonServiceClient implements VectorSearchService {
             }
         }).contentType(MediaType.APPLICATION_OCTET_STREAM);
 
-        return call("extract", () -> webClient.post()
+        return call("extract", true, () -> webClient.post()
                 .uri("/api/extract")
                 .contentType(MediaType.MULTIPART_FORM_DATA)
                 .body(BodyInserters.fromMultipartData(body.build()))
@@ -287,9 +297,9 @@ public class PythonServiceClient implements VectorSearchService {
 
     // ------------------------------------------------------------------
 
-    private <T> T call(String operation, Supplier<T> request) {
+    private <T> T call(String operation, boolean idempotent, Supplier<T> request) {
         try {
-            T result = request.get();
+            T result = resilience.call(idempotent, request);
             if (result == null) {
                 throw GatewayException.upstream("AI service returned an empty response for " + operation, null);
             }
@@ -309,6 +319,8 @@ public class PythonServiceClient implements VectorSearchService {
                         "Gateway is not authorized to call the AI service (check INTERNAL_API_KEY)", e);
             }
             throw GatewayException.upstream(detail, e);
+        } catch (CallNotPermittedException e) {
+            throw GatewayException.unavailable(OPEN_CIRCUIT_MESSAGE, e);
         } catch (WebClientRequestException e) {
             throw GatewayException.upstream("AI service is unavailable - please try again shortly", e);
         } catch (IllegalStateException e) {

@@ -29,6 +29,7 @@ Internet ──► nginx (only public port) ──► Spring Boot gateway ──
 | **LLM** | Prompt-injection hardening: retrieved text is treated as untrusted data; answers only from sources; relevance threshold |
 | **Audit** | A dedicated `AUDIT` log: `LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_LOCKED`, `REGISTER`, `ROLE_CHANGE`, `DOCUMENT_INGEST`, `DOCUMENT_DELETE`, `RATE_LIMITED` (values sanitised against log injection) |
 | **Monitoring** | Only `/actuator/health` and `/actuator/prometheus` are open on the gateway, and nginx forwards only `/actuator/health`, so metrics are readable on the internal network but not from the internet; metric labels hold no emails or document names; Prometheus, Grafana and Jaeger bind to `127.0.0.1` (reach them over SSH), which CI checks |
+| **Availability** | A circuit breaker stops calling a failing AI service (503 with `Retry-After`, no thread pile-up); uploads queue in a bounded pool and get a 503 when it is full instead of exhausting memory; failure reasons shown to users are client-safe (internal errors become a generic message) |
 | **Containers** | Non-root users; pinned image versions; health checks |
 | **Supply chain** | Dependabot updates for Maven, pip, npm, Docker and GitHub Actions; CI runs all tests on every push |
 

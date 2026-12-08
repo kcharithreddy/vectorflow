@@ -71,7 +71,7 @@ export default function AddDocumentModal({ onClose, onAdded, onError }: Props) {
       if (mode === "file") {
         if (!file) throw new Error("Choose a file first.");
         const res = await api.uploadFile(file, { title, category, tags: tagList() });
-        if (res.status !== "COMPLETED") throw new Error(res.message);
+        if (res.status === "FAILED") throw new Error(res.message);
       } else {
         const res = await api.ingest(title.trim(), content, category.trim() || undefined, tagList());
         if (res.status !== "COMPLETED") throw new Error(res.message);
@@ -169,7 +169,7 @@ export default function AddDocumentModal({ onClose, onAdded, onError }: Props) {
               Cancel
             </button>
             <button type="submit" className="btn primary" disabled={busy || !canSubmit}>
-              {busy ? (mode === "file" ? "Reading & embedding…" : "Embedding…") : "Add document"}
+              {busy ? (mode === "file" ? "Uploading…" : "Embedding…") : "Add document"}
             </button>
           </div>
         </form>

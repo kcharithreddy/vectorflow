@@ -32,6 +32,12 @@ public class RestExceptionHandler {
 
     @ExceptionHandler(GatewayException.class)
     void gateway(GatewayException e, HttpServletResponse response) throws IOException {
+        if (e.isUnavailable()) {
+            log.warn("Unavailable: {}", e.getMessage());
+            response.setHeader("Retry-After", "30");
+            write(response, HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+            return;
+        }
         HttpStatus status = switch (e.getErrorType()) {
             case BAD_REQUEST -> HttpStatus.BAD_REQUEST;
             case UNAUTHORIZED -> HttpStatus.UNAUTHORIZED;
