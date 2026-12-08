@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.2.12</version>
+        <version>4.2.0</version>
         <relativePath/>
     </parent>
     
@@ -19,10 +19,10 @@
     
     <properties>
         <java.version>17</java.version>
-        <jjwt.version>0.12.6</jjwt.version>
+        <jjwt.version>0.13.0</jjwt.version>
         <!-- 1.21.4+ speaks the Docker API versions Docker 29 requires (older ones are rejected) -->
         <testcontainers.version>1.21.4</testcontainers.version>
-        <resilience4j.version>2.2.0</resilience4j.version>
+        <resilience4j.version>2.4.0</resilience4j.version>
     </properties>
     
     <dependencies>
